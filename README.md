@@ -63,6 +63,7 @@ and offline end-to-end runs with simulated GitHub and CodeQL.
 
 ## Docs
 
+- [Developer guidelines](docs/DEVELOPER_GUIDELINES.md) (start here)
 - [Project architecture](docs/PROJECT_ARCHITECTURE.md)
 - [Review Agent spec](docs/REVIEW_AGENT_SPEC.md)
 - [Fix Agent spec](docs/FIX_AGENT_SPEC.md)
