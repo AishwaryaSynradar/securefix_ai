@@ -52,7 +52,7 @@ def build_orchestrator(settings: Settings, client: GitHubClient, sandbox_mode: s
 
 
 def cmd_alerts(args, settings: Settings) -> int:
-    for a in _github(settings).list_alerts(args.repo):
+    for a in _github(settings).list_alerts(args.repo, ref=settings.target_ref or None):
         loc = a["most_recent_instance"]["location"]
         level = a["rule"].get("security_severity_level") or "-"
         print(f"#{a['number']:<4} {level:<9} {a['rule']['id']:<35} {loc['path']}:{loc['start_line']}")
@@ -74,7 +74,7 @@ def cmd_run(args, settings: Settings) -> int:
     orchestrator = build_orchestrator(settings, client, args.sandbox)
     builder = ContextBuilder(client)
 
-    alerts = client.list_alerts(args.repo)
+    alerts = client.list_alerts(args.repo, ref=settings.target_ref or None)
     if not args.all:
         wanted = set(args.alert)
         alerts = [a for a in alerts if a["number"] in wanted]
@@ -109,13 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("alerts", help="list open CodeQL alerts")
-    p.add_argument("--repo", required=True, help="owner/name")
+    p.add_argument("--repo", help="owner/name (default: TARGET_REPO)")
 
     p = sub.add_parser("triage", help="run only the Review Agent on an AlertContext JSON file")
     p.add_argument("--context", required=True)
 
     p = sub.add_parser("run", help="triage, fix, validate and open draft PRs")
-    p.add_argument("--repo", required=True, help="owner/name")
+    p.add_argument("--repo", help="owner/name (default: TARGET_REPO)")
     target = p.add_mutually_exclusive_group(required=True)
     target.add_argument("--alert", type=int, nargs="+", help="alert number(s)")
     target.add_argument("--all", action="store_true", help="all open CodeQL alerts")
@@ -125,6 +125,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
     settings = load_settings()
+    if args.command in ("alerts", "run"):
+        args.repo = args.repo or settings.target_repo
+        if not args.repo:
+            parser.error("--repo is required when TARGET_REPO is not set")
     handlers = {"alerts": cmd_alerts, "triage": cmd_triage, "run": cmd_run}
     try:
         return handlers[args.command](args, settings)

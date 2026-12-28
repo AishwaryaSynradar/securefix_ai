@@ -51,7 +51,7 @@ keys, the demo repo and Docker are not set up on this machine.
 
 ## Decisions for Sahil (current behavior in brackets)
 
-1. Demo target as a separate public repo `securefix-demo-target`? [yes, code assumes any `owner/name`]
+1. Demo target: Sahil's `dSahilP/random-repo-test-code-scan` (now the `TARGET_REPO` default) or a new repo from `demo_target/`? [either works; `--repo` overrides]
 2. Python only? [yes; compile and Ruff checks are Python-specific]
 3. Infrastructure errors go to `NEEDS_HUMAN_REVIEW` without using an attempt? [yes]
 4. `CANNOT_FIX` ends as `FAILED` immediately? [yes]

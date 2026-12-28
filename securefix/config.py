@@ -24,6 +24,8 @@ class Settings:
     openai_model_fix: str
     github_token: str
     github_api_url: str
+    target_repo: str
+    target_ref: str
     max_attempts: int
     triage_confidence_threshold: float
     max_files_changed: int
@@ -43,6 +45,8 @@ def load_settings() -> Settings:
         openai_model_fix=os.getenv("OPENAI_MODEL_FIX", "gpt-4o-mini"),
         github_token=os.getenv("GITHUB_TOKEN", ""),
         github_api_url=os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/"),
+        target_repo=os.getenv("TARGET_REPO", ""),
+        target_ref=os.getenv("TARGET_REF", ""),
         max_attempts=min(_int("SECUREFIX_MAX_ATTEMPTS", 3), 3),
         triage_confidence_threshold=_float("SECUREFIX_TRIAGE_CONFIDENCE_THRESHOLD", 0.7),
         max_files_changed=_int("SECUREFIX_MAX_FILES_CHANGED", 3),

@@ -42,6 +42,8 @@ securefix run --repo owner/securefix-demo-target --all
 securefix run --repo owner/securefix-demo-target --all --sandbox local   # dev only, no isolation
 ```
 
+`--repo` defaults to `TARGET_REPO` from `.env`; alerts are read for `TARGET_REF` when it is set.
+
 Results are written to `runs/{run_id}/` (`alert-{n}.json`, `alert-{n}.trace.jsonl`, `summary.json`).
 
 ## Demo target
