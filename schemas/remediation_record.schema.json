@@ -1,0 +1,571 @@
+{
+  "$defs": {
+    "AttemptRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "fix_proposal": {
+          "$ref": "#/$defs/FixProposal"
+        },
+        "validation_report": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidationReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "fix_proposal"
+      ],
+      "title": "AttemptRecord",
+      "type": "object"
+    },
+    "CheckName": {
+      "enum": [
+        "policy",
+        "sandbox_apply",
+        "compile",
+        "ruff",
+        "tests",
+        "codeql_rescan",
+        "alert_resolved",
+        "no_new_alerts"
+      ],
+      "title": "CheckName",
+      "type": "string"
+    },
+    "CheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/CheckName"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "details": {
+          "default": "",
+          "title": "Details",
+          "type": "string"
+        },
+        "duration_s": {
+          "default": 0.0,
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "CheckStatus": {
+      "enum": [
+        "PASSED",
+        "FAILED",
+        "SKIPPED",
+        "ERROR"
+      ],
+      "title": "CheckStatus",
+      "type": "string"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "title": "Line",
+          "type": "integer"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "reason"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "FinalStatus": {
+      "enum": [
+        "PR_CREATED",
+        "FALSE_POSITIVE",
+        "NEEDS_HUMAN_REVIEW",
+        "FAILED"
+      ],
+      "title": "FinalStatus",
+      "type": "string"
+    },
+    "FixExplanation": {
+      "additionalProperties": false,
+      "properties": {
+        "root_cause": {
+          "title": "Root Cause",
+          "type": "string"
+        },
+        "change_summary": {
+          "title": "Change Summary",
+          "type": "string"
+        },
+        "why_secure": {
+          "title": "Why Secure",
+          "type": "string"
+        },
+        "functional_impact": {
+          "title": "Functional Impact",
+          "type": "string"
+        }
+      },
+      "required": [
+        "root_cause",
+        "change_summary",
+        "why_secure",
+        "functional_impact"
+      ],
+      "title": "FixExplanation",
+      "type": "object"
+    },
+    "FixProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_number": {
+          "title": "Alert Number",
+          "type": "integer"
+        },
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/FixStatus"
+        },
+        "files_changed": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Files Changed",
+          "type": "array"
+        },
+        "unified_diff": {
+          "default": "",
+          "title": "Unified Diff",
+          "type": "string"
+        },
+        "explanation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixExplanation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cannot_fix_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cannot Fix Reason"
+        },
+        "prompt_version": {
+          "default": "",
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alert_number",
+        "attempt",
+        "status"
+      ],
+      "title": "FixProposal",
+      "type": "object"
+    },
+    "FixStatus": {
+      "enum": [
+        "FIX_PROPOSED",
+        "CANNOT_FIX"
+      ],
+      "title": "FixStatus",
+      "type": "string"
+    },
+    "NewAlert": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "security_severity_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecuritySeverity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "rule_id",
+        "path",
+        "line"
+      ],
+      "title": "NewAlert",
+      "type": "object"
+    },
+    "PullRequestInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "draft": {
+          "const": true,
+          "default": true,
+          "title": "Draft",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url",
+        "number"
+      ],
+      "title": "PullRequestInfo",
+      "type": "object"
+    },
+    "RemediationGuidance": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "title": "Strategy",
+          "type": "string"
+        },
+        "allowed_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Files",
+          "type": "array"
+        },
+        "constraints": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Constraints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "title": "RemediationGuidance",
+      "type": "object"
+    },
+    "SecuritySeverity": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "SecuritySeverity",
+      "type": "string"
+    },
+    "TriageResult": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_number": {
+          "title": "Alert Number",
+          "type": "integer"
+        },
+        "verdict": {
+          "$ref": "#/$defs/TriageVerdict"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "vulnerability_summary": {
+          "title": "Vulnerability Summary",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "sink": {
+          "default": "",
+          "title": "Sink",
+          "type": "string"
+        },
+        "exploit_scenario": {
+          "default": "",
+          "title": "Exploit Scenario",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "false_positive_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "False Positive Reason"
+        },
+        "remediation_guidance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RemediationGuidance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prompt_version": {
+          "default": "",
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alert_number",
+        "verdict",
+        "confidence",
+        "vulnerability_summary"
+      ],
+      "title": "TriageResult",
+      "type": "object"
+    },
+    "TriageVerdict": {
+      "enum": [
+        "REAL_ISSUE",
+        "FALSE_POSITIVE",
+        "NEEDS_HUMAN_REVIEW"
+      ],
+      "title": "TriageVerdict",
+      "type": "string"
+    },
+    "ValidationOutcome": {
+      "enum": [
+        "PASSED",
+        "FAILED",
+        "ERROR"
+      ],
+      "title": "ValidationOutcome",
+      "type": "string"
+    },
+    "ValidationReport": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_number": {
+          "title": "Alert Number",
+          "type": "integer"
+        },
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
+        "commit_sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit Sha"
+        },
+        "overall": {
+          "$ref": "#/$defs/ValidationOutcome"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "new_alerts": {
+          "items": {
+            "$ref": "#/$defs/NewAlert"
+          },
+          "title": "New Alerts",
+          "type": "array"
+        },
+        "feedback_for_fix_agent": {
+          "default": "",
+          "title": "Feedback For Fix Agent",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alert_number",
+        "attempt",
+        "overall"
+      ],
+      "title": "ValidationReport",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "repo": {
+      "title": "Repo",
+      "type": "string"
+    },
+    "alert_number": {
+      "title": "Alert Number",
+      "type": "integer"
+    },
+    "final_status": {
+      "$ref": "#/$defs/FinalStatus"
+    },
+    "status_reason": {
+      "default": "",
+      "title": "Status Reason",
+      "type": "string"
+    },
+    "triage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TriageResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "attempts": {
+      "items": {
+        "$ref": "#/$defs/AttemptRecord"
+      },
+      "title": "Attempts",
+      "type": "array"
+    },
+    "pr": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PullRequestInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "finished_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Finished At"
+    }
+  },
+  "required": [
+    "run_id",
+    "repo",
+    "alert_number",
+    "final_status"
+  ],
+  "title": "RemediationRecord",
+  "type": "object"
+}

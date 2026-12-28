@@ -1,0 +1,22 @@
+{
+  "alert_number": 1,
+  "verdict": "REAL_ISSUE",
+  "confidence": 0.95,
+  "vulnerability_summary": "The 'name' query parameter is interpolated into a SQL string and executed, allowing SQL injection.",
+  "source": "request.args.get(\"name\") in app/routes.py:21",
+  "sink": "conn.execute(query) in app/db.py:19",
+  "exploit_scenario": "GET /user?name=' OR '1'='1 returns the first user regardless of name; UNION payloads can read other tables.",
+  "evidence": [
+    {"path": "app/routes.py", "line": 21, "reason": "Untrusted HTTP query parameter, no validation."},
+    {"path": "app/db.py", "line": 18, "reason": "f-string concatenates the value into SQL."},
+    {"path": "app/db.py", "line": 19, "reason": "Built string passed to execute() without parameters."}
+  ],
+  "false_positive_reason": null,
+  "remediation_guidance": {
+    "strategy": "Use a parameterized query with a '?' placeholder and pass name as a bound parameter.",
+    "allowed_files": ["app/db.py"],
+    "constraints": ["Keep find_user signature and return type unchanged", "Do not change the routes"]
+  },
+  "prompt_version": "review-v0",
+  "model": "gpt-4o"
+}

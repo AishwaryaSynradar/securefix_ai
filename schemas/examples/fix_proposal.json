@@ -1,0 +1,16 @@
+{
+  "alert_number": 1,
+  "attempt": 1,
+  "status": "FIX_PROPOSED",
+  "files_changed": ["app/db.py"],
+  "unified_diff": "--- a/app/db.py\n+++ b/app/db.py\n@@ -17,4 +17,4 @@\n def find_user(conn, name):\n-    query = f\"SELECT id, name, email FROM users WHERE name = '{name}'\"\n-    row = conn.execute(query).fetchone()\n+    query = \"SELECT id, name, email FROM users WHERE name = ?\"\n+    row = conn.execute(query, (name,)).fetchone()\n     return dict(row) if row else None\n",
+  "explanation": {
+    "root_cause": "User input was concatenated into the SQL text.",
+    "change_summary": "Replaced the f-string with a '?' placeholder and passed name as a bound parameter.",
+    "why_secure": "sqlite3 sends bound parameters separately from the SQL text, so input cannot change the query structure.",
+    "functional_impact": "None. Same columns, same filter, same return value."
+  },
+  "cannot_fix_reason": null,
+  "prompt_version": "fix-v0",
+  "model": "gpt-4o-mini"
+}

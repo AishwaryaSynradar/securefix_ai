@@ -1,0 +1,7 @@
+openai>=1.40
+pydantic>=2.7
+python-dotenv>=1.0
+langgraph>=0.2
+requests>=2.31
+ruff>=0.5
+pytest>=8.0

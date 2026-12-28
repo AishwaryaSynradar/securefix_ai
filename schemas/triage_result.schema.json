@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "title": "Line",
+          "type": "integer"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "reason"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "RemediationGuidance": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "title": "Strategy",
+          "type": "string"
+        },
+        "allowed_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Files",
+          "type": "array"
+        },
+        "constraints": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Constraints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "title": "RemediationGuidance",
+      "type": "object"
+    },
+    "TriageVerdict": {
+      "enum": [
+        "REAL_ISSUE",
+        "FALSE_POSITIVE",
+        "NEEDS_HUMAN_REVIEW"
+      ],
+      "title": "TriageVerdict",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alert_number": {
+      "title": "Alert Number",
+      "type": "integer"
+    },
+    "verdict": {
+      "$ref": "#/$defs/TriageVerdict"
+    },
+    "confidence": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "vulnerability_summary": {
+      "title": "Vulnerability Summary",
+      "type": "string"
+    },
+    "source": {
+      "default": "",
+      "title": "Source",
+      "type": "string"
+    },
+    "sink": {
+      "default": "",
+      "title": "Sink",
+      "type": "string"
+    },
+    "exploit_scenario": {
+      "default": "",
+      "title": "Exploit Scenario",
+      "type": "string"
+    },
+    "evidence": {
+      "items": {
+        "$ref": "#/$defs/Evidence"
+      },
+      "title": "Evidence",
+      "type": "array"
+    },
+    "false_positive_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "False Positive Reason"
+    },
+    "remediation_guidance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RemediationGuidance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "prompt_version": {
+      "default": "",
+      "title": "Prompt Version",
+      "type": "string"
+    },
+    "model": {
+      "default": "",
+      "title": "Model",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alert_number",
+    "verdict",
+    "confidence",
+    "vulnerability_summary"
+  ],
+  "title": "TriageResult",
+  "type": "object"
+}

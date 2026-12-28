@@ -1,0 +1,169 @@
+import json
+
+from securefix.agents import AgentError
+from securefix.github import GitHubError
+from securefix.orchestrator import Orchestrator
+from securefix.schemas import (
+    REQUIRED_CHECKS,
+    CheckName,
+    CheckResult,
+    CheckStatus,
+    FinalStatus,
+    FixProposal,
+    FixStatus,
+    TriageVerdict,
+    ValidationOutcome,
+    ValidationReport,
+)
+
+
+class FakeReview:
+    def __init__(self, result=None, error=None):
+        self.result, self.error = result, error
+
+    def run(self, ctx):
+        if self.error:
+            raise self.error
+        return self.result
+
+
+class FakeFix:
+    def __init__(self, proposal, cannot_fix=False, error=None):
+        self.proposal, self.cannot_fix, self.error = proposal, cannot_fix, error
+        self.requests = []
+
+    def run(self, request):
+        self.requests.append(request)
+        if self.error:
+            raise self.error
+        if self.cannot_fix:
+            return FixProposal(alert_number=1, attempt=request.attempt, status=FixStatus.CANNOT_FIX,
+                               cannot_fix_reason="needs routes.py")
+        return self.proposal.model_copy(update={"attempt": request.attempt})
+
+
+class FakeValidator:
+    """Returns outcomes in order, e.g. [FAILED, PASSED]."""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = 0
+
+    def validate(self, ctx, triage, proposal):
+        self.calls += 1
+        outcome = self.outcomes.pop(0)
+        status = {ValidationOutcome.PASSED: CheckStatus.PASSED, ValidationOutcome.FAILED: CheckStatus.FAILED,
+                  ValidationOutcome.ERROR: CheckStatus.ERROR}[outcome]
+        checks = [CheckResult(name=n, status=CheckStatus.PASSED) for n in REQUIRED_CHECKS[:-1]]
+        checks.append(CheckResult(name=CheckName.NO_NEW_ALERTS, status=status, details=f"attempt {proposal.attempt}"))
+        return ValidationReport(alert_number=1, attempt=proposal.attempt, overall=outcome,
+                                branch=f"securefix/alert-1-a{proposal.attempt}-run", checks=checks,
+                                feedback_for_fix_agent="no_new_alerts failed" if status is CheckStatus.FAILED else "")
+
+
+class FakePR:
+    def __init__(self, error=False):
+        self.error = error
+        self.created = []
+
+    def create_draft_pull(self, repo, head, base, title, body):
+        if self.error:
+            raise GitHubError("422", 422)
+        self.created.append({"head": head, "base": base, "title": title, "body": body})
+        return {"html_url": "https://github.com/o/r/pull/5", "number": 5}
+
+    def merge(self, *a, **kw):
+        raise AssertionError("SecureFix must never merge")
+
+
+def make(tmp_path, triage, fix, validator, pr=None, review=None):
+    pr = pr or FakePR()
+    orch = Orchestrator(review or FakeReview(triage), fix, validator, pr, tmp_path, max_attempts=3)
+    return orch, pr
+
+
+def test_happy_path_creates_draft_pr(tmp_path, alert_context, triage, fix_proposal):
+    orch, pr = make(tmp_path, triage, FakeFix(fix_proposal), FakeValidator(ValidationOutcome.PASSED))
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.PR_CREATED
+    assert record.pr.draft is True and record.pr.number == 5
+    assert pr.created[0]["head"] == "securefix/alert-1-a1-run"
+    assert pr.created[0]["base"] == "main"
+    assert "never merges" in pr.created[0]["body"]
+    saved = json.loads((tmp_path / alert_context.run_id / "alert-1.json").read_text())
+    assert saved["final_status"] == "PR_CREATED"
+    trace = (tmp_path / alert_context.run_id / "alert-1.trace.jsonl").read_text().splitlines()
+    assert [json.loads(t)["event"] for t in trace] == ["start", "triage", "fix", "validate", "pr", "finish"]
+
+
+def test_false_positive_stops_before_fix(tmp_path, alert_context, triage, fix_proposal):
+    fp = triage.model_copy(update={"verdict": TriageVerdict.FALSE_POSITIVE, "false_positive_reason": "allow-list",
+                                   "remediation_guidance": None})
+    fix = FakeFix(fix_proposal)
+    orch, _ = make(tmp_path, fp, fix, FakeValidator())
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.FALSE_POSITIVE
+    assert fix.requests == []
+
+
+def test_needs_human_review_stops_before_fix(tmp_path, alert_context, triage, fix_proposal):
+    nhr = triage.model_copy(update={"verdict": TriageVerdict.NEEDS_HUMAN_REVIEW})
+    fix = FakeFix(fix_proposal)
+    record = make(tmp_path, nhr, fix, FakeValidator())[0].run(alert_context)
+    assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW
+    assert fix.requests == []
+
+
+def test_retry_with_feedback_then_pass(tmp_path, alert_context, triage, fix_proposal):
+    fix = FakeFix(fix_proposal)
+    validator = FakeValidator(ValidationOutcome.FAILED, ValidationOutcome.PASSED)
+    record = make(tmp_path, triage, fix, validator)[0].run(alert_context)
+    assert record.final_status is FinalStatus.PR_CREATED
+    assert len(record.attempts) == 2
+    second = fix.requests[1]
+    assert second.attempt == 2
+    assert second.previous_attempts[0].failed_checks[0].name is CheckName.NO_NEW_ALERTS
+
+
+def test_three_failures_mark_failed(tmp_path, alert_context, triage, fix_proposal):
+    fix = FakeFix(fix_proposal)
+    validator = FakeValidator(*[ValidationOutcome.FAILED] * 3)
+    orch, pr = make(tmp_path, triage, fix, validator)
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.FAILED
+    assert validator.calls == 3 and len(fix.requests) == 3
+    assert [a.fix_proposal.attempt for a in record.attempts] == [1, 2, 3]
+    assert pr.created == [] and record.pr is None
+
+
+def test_cannot_fix_marks_failed(tmp_path, alert_context, triage, fix_proposal):
+    validator = FakeValidator()
+    record = make(tmp_path, triage, FakeFix(fix_proposal, cannot_fix=True), validator)[0].run(alert_context)
+    assert record.final_status is FinalStatus.FAILED
+    assert "CANNOT_FIX" in record.status_reason
+    assert validator.calls == 0
+
+
+def test_validation_infra_error_goes_to_human_without_retry(tmp_path, alert_context, triage, fix_proposal):
+    fix = FakeFix(fix_proposal)
+    record = make(tmp_path, triage, fix, FakeValidator(ValidationOutcome.ERROR))[0].run(alert_context)
+    assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW
+    assert len(fix.requests) == 1
+
+
+def test_agent_errors_go_to_human(tmp_path, alert_context, triage, fix_proposal):
+    review = FakeReview(error=AgentError("openai down"))
+    record = make(tmp_path, triage, FakeFix(fix_proposal), FakeValidator(), review=review)[0].run(alert_context)
+    assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW
+
+    fix = FakeFix(fix_proposal, error=AgentError("openai down"))
+    record = make(tmp_path, triage, fix, FakeValidator())[0].run(alert_context)
+    assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW
+
+
+def test_pr_creation_error_goes_to_human(tmp_path, alert_context, triage, fix_proposal):
+    orch, _ = make(tmp_path, triage, FakeFix(fix_proposal), FakeValidator(ValidationOutcome.PASSED),
+                   pr=FakePR(error=True))
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW
+    assert "PR creation failed" in record.status_reason

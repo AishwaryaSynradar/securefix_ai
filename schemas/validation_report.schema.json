@@ -1,0 +1,179 @@
+{
+  "$defs": {
+    "CheckName": {
+      "enum": [
+        "policy",
+        "sandbox_apply",
+        "compile",
+        "ruff",
+        "tests",
+        "codeql_rescan",
+        "alert_resolved",
+        "no_new_alerts"
+      ],
+      "title": "CheckName",
+      "type": "string"
+    },
+    "CheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/CheckName"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "details": {
+          "default": "",
+          "title": "Details",
+          "type": "string"
+        },
+        "duration_s": {
+          "default": 0.0,
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "CheckStatus": {
+      "enum": [
+        "PASSED",
+        "FAILED",
+        "SKIPPED",
+        "ERROR"
+      ],
+      "title": "CheckStatus",
+      "type": "string"
+    },
+    "NewAlert": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "security_severity_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecuritySeverity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "rule_id",
+        "path",
+        "line"
+      ],
+      "title": "NewAlert",
+      "type": "object"
+    },
+    "SecuritySeverity": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "SecuritySeverity",
+      "type": "string"
+    },
+    "ValidationOutcome": {
+      "enum": [
+        "PASSED",
+        "FAILED",
+        "ERROR"
+      ],
+      "title": "ValidationOutcome",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alert_number": {
+      "title": "Alert Number",
+      "type": "integer"
+    },
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "branch": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Branch"
+    },
+    "commit_sha": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Commit Sha"
+    },
+    "overall": {
+      "$ref": "#/$defs/ValidationOutcome"
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/CheckResult"
+      },
+      "title": "Checks",
+      "type": "array"
+    },
+    "new_alerts": {
+      "items": {
+        "$ref": "#/$defs/NewAlert"
+      },
+      "title": "New Alerts",
+      "type": "array"
+    },
+    "feedback_for_fix_agent": {
+      "default": "",
+      "title": "Feedback For Fix Agent",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alert_number",
+    "attempt",
+    "overall"
+  ],
+  "title": "ValidationReport",
+  "type": "object"
+}

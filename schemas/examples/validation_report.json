@@ -1,0 +1,19 @@
+{
+  "alert_number": 1,
+  "attempt": 1,
+  "branch": "securefix/alert-1-a1",
+  "commit_sha": "89abcdef0123456789abcdef0123456789abcdef",
+  "overall": "PASSED",
+  "checks": [
+    {"name": "policy", "status": "PASSED", "details": "1 file, 4 changed lines, no suppressions", "duration_s": 0.01},
+    {"name": "sandbox_apply", "status": "PASSED", "details": "git apply succeeded", "duration_s": 2.1},
+    {"name": "compile", "status": "PASSED", "details": "compileall ok", "duration_s": 0.4},
+    {"name": "ruff", "status": "PASSED", "details": "no new violations", "duration_s": 0.3},
+    {"name": "tests", "status": "PASSED", "details": "8 passed (base: 8 passed)", "duration_s": 3.2},
+    {"name": "codeql_rescan", "status": "PASSED", "details": "CodeQL run completed for 89abcde", "duration_s": 312.0},
+    {"name": "alert_resolved", "status": "PASSED", "details": "alert #1 not open on refs/heads/securefix/alert-1-a1", "duration_s": 0.5},
+    {"name": "no_new_alerts", "status": "PASSED", "details": "0 new medium-or-higher alerts", "duration_s": 0.6}
+  ],
+  "new_alerts": [],
+  "feedback_for_fix_agent": ""
+}

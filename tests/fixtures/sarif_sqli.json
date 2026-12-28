@@ -1,0 +1,32 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {"driver": {"name": "CodeQL"}},
+      "results": [
+        {
+          "ruleId": "py/command-line-injection",
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/routes.py"}, "region": {"startLine": 31}}}]
+        },
+        {
+          "ruleId": "py/sql-injection",
+          "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/db.py"}, "region": {"startLine": 19, "startColumn": 24}}}],
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {"location": {"physicalLocation": {"artifactLocation": {"uri": "app/routes.py"}, "region": {"startLine": 21}}, "message": {"text": "ControlFlowNode for request"}}},
+                    {"location": {"physicalLocation": {"artifactLocation": {"uri": "app/routes.py"}, "region": {"startLine": 22}}, "message": {"text": "ControlFlowNode for name"}}},
+                    {"location": {"physicalLocation": {"artifactLocation": {"uri": "app/db.py"}, "region": {"startLine": 18}}, "message": {"text": "ControlFlowNode for Fstring"}}},
+                    {"location": {"physicalLocation": {"artifactLocation": {"uri": "app/db.py"}, "region": {"startLine": 19}}, "message": {"text": "ControlFlowNode for query"}}}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

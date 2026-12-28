@@ -1,0 +1,255 @@
+{
+  "$defs": {
+    "Alert": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "rule_description": {
+          "default": "",
+          "title": "Rule Description",
+          "type": "string"
+        },
+        "security_severity_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecuritySeverity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cwe": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cwe",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        },
+        "html_url": {
+          "default": "",
+          "title": "Html Url",
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        }
+      },
+      "required": [
+        "number",
+        "rule_id",
+        "location"
+      ],
+      "title": "Alert",
+      "type": "object"
+    },
+    "CodeSnippet": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "start_line",
+        "end_line",
+        "content"
+      ],
+      "title": "CodeSnippet",
+      "type": "object"
+    },
+    "DataFlowStep": {
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "minimum": 1,
+          "title": "Step",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "source",
+            "step",
+            "sink"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "snippet": {
+          "default": "",
+          "title": "Snippet",
+          "type": "string"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "kind",
+        "path",
+        "start_line",
+        "end_line"
+      ],
+      "title": "DataFlowStep",
+      "type": "object"
+    },
+    "Location": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "start_column": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Column"
+        },
+        "end_column": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Column"
+        }
+      },
+      "required": [
+        "path",
+        "start_line",
+        "end_line"
+      ],
+      "title": "Location",
+      "type": "object"
+    },
+    "SecuritySeverity": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "SecuritySeverity",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "repo": {
+      "pattern": "^[\\w.-]+/[\\w.-]+$",
+      "title": "Repo",
+      "type": "string"
+    },
+    "base_ref": {
+      "title": "Base Ref",
+      "type": "string"
+    },
+    "commit_sha": {
+      "title": "Commit Sha",
+      "type": "string"
+    },
+    "alert": {
+      "$ref": "#/$defs/Alert"
+    },
+    "data_flow": {
+      "items": {
+        "$ref": "#/$defs/DataFlowStep"
+      },
+      "title": "Data Flow",
+      "type": "array"
+    },
+    "code_context": {
+      "items": {
+        "$ref": "#/$defs/CodeSnippet"
+      },
+      "title": "Code Context",
+      "type": "array"
+    },
+    "context_truncated": {
+      "default": false,
+      "title": "Context Truncated",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "run_id",
+    "repo",
+    "base_ref",
+    "commit_sha",
+    "alert"
+  ],
+  "title": "AlertContext",
+  "type": "object"
+}

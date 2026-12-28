@@ -1,0 +1,27 @@
+{
+  "run_id": "3f2b8c1e-0000-4000-8000-000000000001",
+  "repo": "AishwaryaSynradar/securefix-demo-target",
+  "base_ref": "refs/heads/main",
+  "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+  "alert": {
+    "number": 1,
+    "rule_id": "py/sql-injection",
+    "rule_description": "SQL query built from user-controlled sources",
+    "security_severity_level": "high",
+    "cwe": ["CWE-89"],
+    "message": "This SQL query depends on a user-provided value.",
+    "html_url": "https://github.com/AishwaryaSynradar/securefix-demo-target/security/code-scanning/1",
+    "location": {"path": "app/db.py", "start_line": 19, "end_line": 19, "start_column": 24, "end_column": 29}
+  },
+  "data_flow": [
+    {"step": 1, "kind": "source", "path": "app/routes.py", "start_line": 21, "end_line": 21, "snippet": "name = request.args.get(\"name\", \"\")", "message": "ControlFlowNode for request"},
+    {"step": 2, "kind": "step", "path": "app/routes.py", "start_line": 22, "end_line": 22, "snippet": "found = db.find_user(get_db(), name)", "message": "ControlFlowNode for name"},
+    {"step": 3, "kind": "step", "path": "app/db.py", "start_line": 18, "end_line": 18, "snippet": "query = f\"SELECT id, name, email FROM users WHERE name = '{name}'\"", "message": "ControlFlowNode for Fstring"},
+    {"step": 4, "kind": "sink", "path": "app/db.py", "start_line": 19, "end_line": 19, "snippet": "row = conn.execute(query).fetchone()", "message": "ControlFlowNode for query"}
+  ],
+  "code_context": [
+    {"path": "app/db.py", "start_line": 17, "end_line": 20, "content": "def find_user(conn, name):\n    query = f\"SELECT id, name, email FROM users WHERE name = '{name}'\"\n    row = conn.execute(query).fetchone()\n    return dict(row) if row else None\n"},
+    {"path": "app/routes.py", "start_line": 19, "end_line": 25, "content": "@bp.route(\"/user\")\ndef user():\n    name = request.args.get(\"name\", \"\")\n    found = db.find_user(get_db(), name)\n    if found is None:\n        abort(404)\n    return found\n"}
+  ],
+  "context_truncated": false
+}

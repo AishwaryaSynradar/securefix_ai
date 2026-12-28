@@ -1,0 +1,12 @@
+{
+  "run_id": "3f2b8c1e-0000-4000-8000-000000000001",
+  "repo": "AishwaryaSynradar/securefix-demo-target",
+  "alert_number": 1,
+  "final_status": "PR_CREATED",
+  "status_reason": "All 8 validation checks passed on attempt 1.",
+  "triage": null,
+  "attempts": [],
+  "pr": {"url": "https://github.com/AishwaryaSynradar/securefix-demo-target/pull/2", "number": 2, "draft": true},
+  "started_at": "2026-12-30T10:00:00Z",
+  "finished_at": "2026-12-30T10:06:30Z"
+}

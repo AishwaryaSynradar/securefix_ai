@@ -1,0 +1,108 @@
+{
+  "$defs": {
+    "FixExplanation": {
+      "additionalProperties": false,
+      "properties": {
+        "root_cause": {
+          "title": "Root Cause",
+          "type": "string"
+        },
+        "change_summary": {
+          "title": "Change Summary",
+          "type": "string"
+        },
+        "why_secure": {
+          "title": "Why Secure",
+          "type": "string"
+        },
+        "functional_impact": {
+          "title": "Functional Impact",
+          "type": "string"
+        }
+      },
+      "required": [
+        "root_cause",
+        "change_summary",
+        "why_secure",
+        "functional_impact"
+      ],
+      "title": "FixExplanation",
+      "type": "object"
+    },
+    "FixStatus": {
+      "enum": [
+        "FIX_PROPOSED",
+        "CANNOT_FIX"
+      ],
+      "title": "FixStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alert_number": {
+      "title": "Alert Number",
+      "type": "integer"
+    },
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "status": {
+      "$ref": "#/$defs/FixStatus"
+    },
+    "files_changed": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Files Changed",
+      "type": "array"
+    },
+    "unified_diff": {
+      "default": "",
+      "title": "Unified Diff",
+      "type": "string"
+    },
+    "explanation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FixExplanation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "cannot_fix_reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cannot Fix Reason"
+    },
+    "prompt_version": {
+      "default": "",
+      "title": "Prompt Version",
+      "type": "string"
+    },
+    "model": {
+      "default": "",
+      "title": "Model",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alert_number",
+    "attempt",
+    "status"
+  ],
+  "title": "FixProposal",
+  "type": "object"
+}

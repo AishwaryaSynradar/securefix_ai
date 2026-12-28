@@ -1,0 +1,54 @@
+{
+  "alert_context": {
+    "run_id": "3f2b8c1e-0000-4000-8000-000000000001",
+    "repo": "AishwaryaSynradar/securefix-demo-target",
+    "base_ref": "refs/heads/main",
+    "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+    "alert": {
+      "number": 1,
+      "rule_id": "py/sql-injection",
+      "rule_description": "SQL query built from user-controlled sources",
+      "security_severity_level": "high",
+      "cwe": ["CWE-89"],
+      "message": "This SQL query depends on a user-provided value.",
+      "html_url": "https://github.com/AishwaryaSynradar/securefix-demo-target/security/code-scanning/1",
+      "location": {"path": "app/db.py", "start_line": 19, "end_line": 19, "start_column": 24, "end_column": 29}
+    },
+    "data_flow": [
+      {"step": 1, "kind": "source", "path": "app/routes.py", "start_line": 21, "end_line": 21, "snippet": "name = request.args.get(\"name\", \"\")", "message": "ControlFlowNode for request"},
+      {"step": 2, "kind": "sink", "path": "app/db.py", "start_line": 19, "end_line": 19, "snippet": "row = conn.execute(query).fetchone()", "message": "ControlFlowNode for query"}
+    ],
+    "code_context": [
+      {"path": "app/db.py", "start_line": 17, "end_line": 20, "content": "def find_user(conn, name):\n    query = f\"SELECT id, name, email FROM users WHERE name = '{name}'\"\n    row = conn.execute(query).fetchone()\n    return dict(row) if row else None\n"}
+    ],
+    "context_truncated": false
+  },
+  "triage": {
+    "alert_number": 1,
+    "verdict": "REAL_ISSUE",
+    "confidence": 0.95,
+    "vulnerability_summary": "The 'name' query parameter is interpolated into a SQL string and executed, allowing SQL injection.",
+    "source": "request.args.get(\"name\") in app/routes.py:21",
+    "sink": "conn.execute(query) in app/db.py:19",
+    "exploit_scenario": "GET /user?name=' OR '1'='1 returns the first user regardless of name.",
+    "evidence": [{"path": "app/db.py", "line": 18, "reason": "f-string concatenates the value into SQL."}],
+    "false_positive_reason": null,
+    "remediation_guidance": {
+      "strategy": "Use a parameterized query with a '?' placeholder.",
+      "allowed_files": ["app/db.py"],
+      "constraints": ["Keep find_user signature and return type unchanged"]
+    },
+    "prompt_version": "review-v0",
+    "model": "gpt-4o"
+  },
+  "attempt": 2,
+  "previous_attempts": [
+    {
+      "attempt": 1,
+      "unified_diff": "--- a/app/db.py\n+++ b/app/db.py\n@@ -17,4 +17,4 @@\n def find_user(conn, name):\n-    query = f\"SELECT id, name, email FROM users WHERE name = '{name}'\"\n+    query = f\"SELECT id, name, email FROM users WHERE name = '{name.replace(chr(39), '')}'\"\n     row = conn.execute(query).fetchone()\n     return dict(row) if row else None\n",
+      "failed_checks": [
+        {"name": "alert_resolved", "details": "alert #1 is still open on refs/heads/securefix/alert-1-a1"}
+      ]
+    }
+  ]
+}

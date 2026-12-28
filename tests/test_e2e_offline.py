@@ -1,0 +1,113 @@
+"""End-to-end without network: real agents (fake LLM), real policy + local sandbox on demo_target,
+real orchestrator; GitHub and CodeQL are simulated."""
+
+import importlib.util
+import json
+import shutil
+
+import pytest
+
+from securefix import cli
+from securefix.agents import FixAgent, ReviewAgent
+from securefix.orchestrator import Orchestrator
+from securefix.schemas import CheckName, CheckResult, CheckStatus, FinalStatus
+from securefix.validation.runner import ValidationRunner
+from securefix.validation.sandbox import LocalExecutor, Sandbox
+
+from conftest import EXAMPLES, ROOT, FakeLLM, load_example, llm_fix_output, llm_triage_output
+
+pytestmark = pytest.mark.skipif(
+    not (importlib.util.find_spec("flask") and importlib.util.find_spec("yaml") and shutil.which("git")),
+    reason="needs flask, pyyaml and git",
+)
+
+VULNERABLE = 'query = f"SELECT'
+
+
+class SimulatedGitHub:
+    def __init__(self):
+        self.branches = {}
+        self.prs = []
+
+    def download_tree(self, repo, sha, dest):
+        shutil.copytree(ROOT / "demo_target", dest, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+        return dest
+
+    def commit_to_new_branch(self, repo, base_sha, branch, files, message):
+        self.branches[branch] = files
+        return f"{len(self.branches):040d}"
+
+    def create_draft_pull(self, repo, head, base, title, body):
+        self.prs.append({"head": head, "base": base, "title": title, "body": body})
+        return {"html_url": f"https://github.com/{repo}/pull/{len(self.prs)}", "number": len(self.prs)}
+
+
+class SimulatedCodeQL:
+    """Alert is resolved when the committed db.py no longer builds SQL from the f-string."""
+
+    def __init__(self, github):
+        self.github = github
+
+    def wait_for_analysis(self, repo, branch, sha):
+        return CheckResult(name=CheckName.CODEQL_RESCAN, status=CheckStatus.PASSED, details="simulated")
+
+    def check_alert_resolved(self, repo, number, branch):
+        still_open = VULNERABLE in self.github.branches[branch]["app/db.py"]
+        return CheckResult(name=CheckName.ALERT_RESOLVED,
+                           status=CheckStatus.FAILED if still_open else CheckStatus.PASSED,
+                           details=f"alert #{number} still open" if still_open else "resolved")
+
+    def check_no_new_alerts(self, repo, base_ref, branch):
+        return CheckResult(name=CheckName.NO_NEW_ALERTS, status=CheckStatus.PASSED), []
+
+
+def build(tmp_path, llm_review, llm_fix):
+    gh = SimulatedGitHub()
+    validator = ValidationRunner(gh, Sandbox(LocalExecutor(), timeout_s=120), SimulatedCodeQL(gh),
+                                 tmp_path / "workspaces")
+    orch = Orchestrator(ReviewAgent(llm_review, "review-model"), FixAgent(llm_fix, "fix-model"),
+                        validator, gh, tmp_path / "runs")
+    return orch, gh
+
+
+def test_e2e_first_attempt_creates_draft_pr(tmp_path, alert_context):
+    orch, gh = build(tmp_path, FakeLLM(llm_triage_output()), FakeLLM(llm_fix_output()))
+    record = orch.run(alert_context)
+
+    assert record.final_status is FinalStatus.PR_CREATED, record.status_reason
+    report = record.attempts[0].validation_report
+    assert all(c.status is CheckStatus.PASSED for c in report.checks), report.checks
+    assert "conn.execute(query, (name,))" in gh.branches[report.branch]["app/db.py"]
+    assert gh.prs[0]["base"] == "main"
+
+
+def test_e2e_retry_after_ineffective_fix(tmp_path, alert_context):
+    weak = load_example("fix_request")["previous_attempts"][0]["unified_diff"]
+    llm_fix = FakeLLM(llm_fix_output(unified_diff=weak), llm_fix_output())
+    orch, gh = build(tmp_path, FakeLLM(llm_triage_output()), llm_fix)
+    record = orch.run(alert_context)
+
+    assert record.final_status is FinalStatus.PR_CREATED
+    assert len(record.attempts) == 2
+    assert len(gh.branches) == 2 and len(gh.prs) == 1
+    first = record.attempts[0].validation_report
+    assert {c.name: c.status for c in first.checks}[CheckName.ALERT_RESOLVED] is CheckStatus.FAILED
+    retry_prompt = json.loads(llm_fix.calls[1]["user"])
+    assert retry_prompt["previous_attempts"][0]["failed_checks"][0]["name"] == "alert_resolved"
+
+
+def test_e2e_false_positive_makes_no_changes(tmp_path, alert_context):
+    fp = llm_triage_output(verdict="FALSE_POSITIVE", false_positive_reason="strict allow-list at db.py:18",
+                           remediation_guidance=None)
+    llm_fix = FakeLLM()
+    orch, gh = build(tmp_path, FakeLLM(fp), llm_fix)
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.FALSE_POSITIVE
+    assert llm_fix.calls == [] and gh.branches == {} and gh.prs == []
+
+
+def test_cli_triage_command(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "OpenAIJSONClient", lambda key: FakeLLM(llm_triage_output()))
+    assert cli.main(["triage", "--context", str(EXAMPLES / "alert_context.json")]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "REAL_ISSUE"

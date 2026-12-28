@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "state": "open",
+  "html_url": "https://github.com/AishwaryaSynradar/securefix-demo-target/security/code-scanning/1",
+  "rule": {
+    "id": "py/sql-injection",
+    "severity": "error",
+    "security_severity_level": "high",
+    "description": "SQL query built from user-controlled sources",
+    "tags": ["external/cwe/cwe-089", "security"]
+  },
+  "tool": {"name": "CodeQL", "version": "2.20.0"},
+  "most_recent_instance": {
+    "ref": "refs/heads/main",
+    "analysis_key": ".github/workflows/codeql.yml:analyze",
+    "category": "/language:python",
+    "state": "open",
+    "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+    "message": {"text": "This SQL query depends on a user-provided value."},
+    "location": {"path": "app/db.py", "start_line": 19, "end_line": 19, "start_column": 24, "end_column": 29}
+  }
+}
