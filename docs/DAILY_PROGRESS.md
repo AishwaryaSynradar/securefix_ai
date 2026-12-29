@@ -1,5 +1,10 @@
 # Daily Progress - deadline 31 Dec 2026
 
+## Status on 29 Dec 2026 (Day 2)
+
+- Live run on `dSahilP/random-repo-test-code-scan` reached `codeql_rescan` with the local sandbox. Blocked by a GitHub token 403 on push.
+- Added structured Fix Agent edits, post-fix review and the `securefix ui` dashboard. 132 tests passing, Ruff clean. See [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md).
+
 ## Status on 28 Dec 2026 (Day 1)
 
 Code for Day 1 to Day 3 is in place and tested offline: 95 tests passing, Ruff clean.
@@ -58,6 +63,9 @@ keys, the demo repo and Docker are not set up on this machine.
 5. One new branch per attempt (`securefix/alert-{n}-a{attempt}-{run}`)? [yes, no force-push; failed branches are left for audit]
 6. Policy limits: 3 files, 80 changed lines; triage threshold 0.7? [yes, configurable in `.env`]
 7. Models: `gpt-4o` for triage, `gpt-4o-mini` for fixes? [yes, configurable]
-8. Web UI needed for judging, or CLI + draft PRs enough? [CLI + draft PRs]
+8. Web UI needed for judging, or CLI + draft PRs enough? [local dashboard added with `securefix ui`]
 9. Is sending source code to OpenAI acceptable? [assumed yes for the demo repo]
 10. Should failed autofix branches be deleted after the run? [not deleted]
+11. Diff repair: OK to repair LLM diff formatting (`normalize_diff`) and apply with `git apply -C1` (1 matching context line per side)? Added in live testing: most failed fixes were formatting, not logic. [enabled; compile, tests and CodeQL rescan still run]
+12. Post-fix review contracts and the new `review` orchestrator node. [enabled; a review rejection uses one of the 3 attempts]
+13. New local FastAPI layer for the dashboard. [enabled; reuses the CLI pipeline]

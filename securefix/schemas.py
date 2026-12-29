@@ -64,6 +64,13 @@ class FixStatus(str, Enum):
     CANNOT_FIX = "CANNOT_FIX"  # the agent could not produce a safe fix
 
 
+# Decisions the Review Agent can make about a validated fix.
+class ReviewDecision(str, Enum):
+    ACCEPTED = "ACCEPTED"  # code and evidence support the fix -> draft PR
+    REJECTED = "REJECTED"  # fix is wrong or incomplete -> retry with feedback
+    REQUIRES_HUMAN_REVIEW = "REQUIRES_HUMAN_REVIEW"  # uncertain -> stop, a human decides
+
+
 # Names of the 8 deterministic validation checks, in the order they run.
 class CheckName(str, Enum):
     POLICY = "policy"  # allowed files, size limits, no suppression
@@ -227,6 +234,7 @@ class PreviousAttempt(Contract):
     attempt: int = Field(ge=1)  # attempt number
     unified_diff: str  # the rejected diff
     failed_checks: list[FailedCheck] = Field(default_factory=list)  # why it was rejected
+    review_feedback: str = ""  # why the Review Agent rejected it, if it did
 
 
 # Input to the Fix Agent.
@@ -331,6 +339,56 @@ class ValidationReport(Contract):
 
 
 # ---------------------------------------------------------------------------
+# FixReviewRequest / FixReviewResult: orchestrator <-> Review Agent (post-fix)
+# ---------------------------------------------------------------------------
+
+
+# Input to the post-fix review. The Fix Agent's explanation is left out on purpose.
+class FixReviewRequest(Contract):
+    alert_context: AlertContext  # original alert and code
+    triage: TriageResult  # what was wrong and the constraints on the fix
+    attempt: int = Field(ge=1, le=3)  # attempt being reviewed
+    files_changed: list[str]  # files the fix touches
+    unified_diff: str  # the actual code change
+    validation_report: ValidationReport  # deterministic evidence
+
+
+# Code the Review Agent quotes to support its decision.
+class CodeEvidence(Contract):
+    path: str  # file the quote comes from
+    code: str  # exact code from the context or the diff
+    reason: str  # what this code proves
+
+
+# Output of the post-fix review.
+class FixReviewResult(Contract):
+    alert_number: int  # alert reviewed (set by code)
+    attempt: int = Field(ge=1)  # attempt reviewed (set by code)
+    decision: ReviewDecision  # ACCEPTED / REJECTED / REQUIRES_HUMAN_REVIEW
+    confidence: float = Field(ge=0.0, le=1.0)  # model confidence 0..1
+    summary: str  # plain explanation (downgrade reasons are appended here)
+    code_evidence: list[CodeEvidence] = Field(default_factory=list)  # quoted code
+    validation_evidence: list[CheckName] = Field(default_factory=list)  # checks relied on
+    issues: list[str] = Field(default_factory=list)  # problems found; feedback for a retry
+    prompt_version: str = ""  # prompt version used (set by code)
+    model: str = ""  # model used (set by code)
+
+    # Runs after the fields are parsed to check decision-specific rules.
+    @model_validator(mode="after")
+    def _decision_fields(self) -> FixReviewResult:
+        # Every decision needs an explanation.
+        if not self.summary.strip():
+            # Reject so the agent gets one repair attempt.
+            raise ValueError("summary must not be empty")
+        # A rejection must say what to change on the next attempt.
+        if self.decision is ReviewDecision.REJECTED and not any(i.strip() for i in self.issues):
+            # Reject so the agent gets one repair attempt.
+            raise ValueError("REJECTED requires at least one issue")
+        # Review is valid.
+        return self
+
+
+# ---------------------------------------------------------------------------
 # RemediationRecord: final audit record per alert
 # ---------------------------------------------------------------------------
 
@@ -339,6 +397,7 @@ class ValidationReport(Contract):
 class AttemptRecord(Contract):
     fix_proposal: FixProposal  # what the Fix Agent proposed
     validation_report: ValidationReport | None = None  # None if validation never ran (CANNOT_FIX)
+    review: FixReviewResult | None = None  # None if the post-fix review never ran
 
 
 # The draft pull request created for a validated fix.
@@ -369,6 +428,8 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "fix_request": FixRequest,  # orchestrator -> Fix Agent
     "fix_proposal": FixProposal,  # Fix Agent output
     "validation_report": ValidationReport,  # validation output
+    "fix_review_request": FixReviewRequest,  # orchestrator -> Review Agent (post-fix)
+    "fix_review_result": FixReviewResult,  # Review Agent post-fix output
     "remediation_record": RemediationRecord,  # final audit record
 }
 

@@ -1,12 +1,17 @@
-# Review Agent Specification (Agent 1 - pre-fix triage)
+# Review Agent Specification (Agent 1)
 
 ## Purpose
-Decide whether a CodeQL alert is a genuine vulnerability **before** any fix is written, explain it,
-and give remediation guidance. The Review Agent never writes code and never reviews fixes.
+The Review Agent has two separate jobs, each with its own prompt and contracts:
+1. **Triage:** decide whether a CodeQL alert is a genuine vulnerability before any fix is written,
+   explain it, and give remediation guidance.
+2. **Post-fix review:** independently judge a fix that has already passed every deterministic check.
+
+The Review Agent never writes code.
 
 ## Code and prompt
-- Code: `securefix/agents/review_agent.py` (`ReviewAgent.run(ctx: AlertContext) -> TriageResult`)
-- Prompt: `securefix/prompts/review_agent.md` (version `review-v0`)
+- Code: `securefix/agents/review_agent.py` (`ReviewAgent.run(ctx: AlertContext) -> TriageResult`
+  and `ReviewAgent.review_fix(request: FixReviewRequest) -> FixReviewResult`)
+- Prompts: `securefix/prompts/review_agent.md` (`review-v1`), `securefix/prompts/fix_review.md` (`fix-review-v1`)
 - Model: `OPENAI_MODEL_REVIEW` (default `gpt-4o`), temperature 0, JSON-object response format.
 
 ## Input
@@ -43,9 +48,37 @@ Downgrades append `[SecureFix: downgraded from X: reason]` to `vulnerability_sum
 Only `REAL_ISSUE` goes to the Fix Agent. `FALSE_POSITIVE` and `NEEDS_HUMAN_REVIEW` end the alert.
 SecureFix does not dismiss alerts in GitHub; a human does that.
 
+## Post-fix review
+
+Input is `FixReviewRequest`: original context, triage, attempt, files changed, the applied diff and
+the validation report. The Fix Agent's explanation is not included.
+
+The model checks whether the root cause is gone, whether a bypass remains, whether behaviour is
+preserved, whether new risk was added, and whether the checks support the fix.
+
+| Decision | Next step |
+|---|---|
+| `ACCEPTED` | Draft PR |
+| `REJECTED` | Next Fix Agent attempt with the review's `issues` as feedback, or `FAILED` after the last attempt |
+| `REQUIRES_HUMAN_REVIEW` | `NEEDS_HUMAN_REVIEW` |
+
+| Rule | Result |
+|---|---|
+| No original code, report for another attempt, validation not fully passed, or unreadable diff | `REQUIRES_HUMAN_REVIEW` without calling the model |
+| Empty summary, or `REJECTED` without issues | Schema error (then repair) |
+| Invalid output twice | `REQUIRES_HUMAN_REVIEW`, confidence 0 |
+| Confidence below threshold | Downgraded to `REQUIRES_HUMAN_REVIEW` |
+| No code evidence or no validation evidence | Downgraded |
+| Quoted code not found in that file's context or changed lines | Downgraded |
+| Cited check did not pass | Downgraded |
+| `ACCEPTED` while issues are listed | Downgraded |
+| OpenAI unreachable | `AgentError`; orchestrator ends with `NEEDS_HUMAN_REVIEW` |
+
+The review can only block a fix. It never runs on a fix that failed validation.
+
 ## Non-goals
-- No code, diffs or fix suggestions beyond the guidance text.
-- No post-fix approval. Post-fix validation is deterministic (see `ACCEPTANCE_CRITERIA.md`).
+- No code, diffs or fix suggestions beyond guidance and review feedback.
+- Cannot override deterministic validation (see `ACCEPTANCE_CRITERIA.md`).
 - Never suggests suppression comments or disabling checks.
 
 ## Tests

@@ -28,7 +28,7 @@ SUPPRESSION_PATTERNS = [
 # The Fix Agent must never change these paths (CI, scanner config, tests, lint config).
 PROTECTED_PATHS = [
     re.compile(r"^\.github/"),  # GitHub workflows, including the CodeQL workflow
-    re.compile(r"codeql", re.I),  # any CodeQL config file or folder
+    re.compile(r"codeql[^/]*\.(ya?ml|qls?|qll)$", re.I),  # CodeQL config, query and suite files
     re.compile(r"(^|/)tests?/"),  # test folders
     re.compile(r"(^|/)test_[^/]*\.py$"),  # test files named test_*.py
     re.compile(r"(^|/)[^/]*_test\.py$"),  # test files named *_test.py
@@ -152,6 +152,83 @@ def parse_unified_diff(diff: str) -> list[FileChange]:
         raise DiffError("diff contains no changes")
     # Return the parsed files.
     return changes
+
+
+# Repair common LLM diff mistakes (hunk counts, context prefixes, blank context lines). Added lines are kept as is.
+def normalize_diff(diff: str) -> str:
+    # Diff split into lines.
+    lines = diff.splitlines()
+    # Output lines.
+    out: list[str] = []
+    # Current line index.
+    i = 0
+    # Walk through the diff.
+    while i < len(lines):
+        # Check for a hunk header.
+        match = _HUNK.match(lines[i])
+        # Not a header: copy unchanged.
+        if not match:
+            # Keep the line.
+            out.append(lines[i])
+            # Next line.
+            i += 1
+            # Continue.
+            continue
+        # Body starts after the header.
+        j = i + 1
+        # The body ends at the next hunk header, file header or end of diff.
+        while j < len(lines) and not (
+            # Next hunk.
+            _HUNK.match(lines[j])
+            # Next file in "git diff" style.
+            or lines[j].startswith("diff --git ")
+            # Next file header pair.
+            or (lines[j].startswith("--- ") and j + 1 < len(lines) and lines[j + 1].startswith("+++ "))
+        ):
+            # Still inside the body.
+            j += 1
+        # Cleaned body lines of this hunk.
+        body: list[str] = []
+        # Clean each line.
+        for b in lines[i + 1:j]:
+            # No diff prefix (LLMs often drop the space on context lines): treat it as context.
+            if b and b[0] not in " +-\\":
+                # Add the missing space.
+                b = " " + b
+            # Empty or whitespace-only context/removed line: make it truly blank so it matches the file.
+            if b[:1] in ("", " ", "-") and not b[1:].strip():
+                # Keep only the prefix (" " for empty lines).
+                b = b[:1] or " "
+            # Keep the line.
+            body.append(b)
+        # Blank context lines at the start anchor nothing and are often miscounted: drop them.
+        lead = 0
+        # Drop from the front.
+        while body and body[0] == " ":
+            # Remove one.
+            body.pop(0)
+            # The hunk now starts one line later.
+            lead += 1
+        # Same for blank context lines at the end (e.g. a blank line past the end of the file).
+        while body and body[-1] == " ":
+            # Remove one.
+            body.pop()
+        # Old side = context + removed lines.
+        old = sum(1 for b in body if b[0] in " -")
+        # New side = context + added lines.
+        new = sum(1 for b in body if b[0] in " +")
+        # Shift start lines past dropped leading lines.
+        old_start, new_start = int(match.group(1)) + lead, int(match.group(3)) + lead
+        # Keep any text after the closing "@@" (e.g. a function name).
+        header = f"@@ -{old_start},{old} +{new_start},{new} @@{lines[i][match.end():]}"
+        # Corrected header.
+        out.append(header)
+        # Unchanged body.
+        out.extend(body)
+        # Continue after the body.
+        i = j
+    # Rejoin with a final newline (git apply needs it).
+    return "\n".join(out) + "\n"
 
 
 # Check a proposed fix against the policy rules; returns one CheckResult.

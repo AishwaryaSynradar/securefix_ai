@@ -1,4 +1,4 @@
-"""Command line entry point: `securefix alerts|triage|run`."""
+"""Command line entry point: `securefix alerts|triage|run|ui`."""
 
 # Allow modern type hints on older Python versions.
 from __future__ import annotations
@@ -104,6 +104,42 @@ def cmd_triage(args, settings: Settings) -> int:
     return 0
 
 
+# Run the pipeline for each alert, save summary.json and call on_record after each one.
+def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestrator, repo: str,
+               # Optional callbacks report progress to the caller.
+               alerts: list[dict], run_id: str, on_start=lambda number: None, on_record=lambda line: None) -> Path:
+    # Context builder.
+    builder = ContextBuilder(client)
+    # Run output folder.
+    out = settings.runs_dir / run_id
+    # Create it up front.
+    out.mkdir(parents=True, exist_ok=True)
+    # One summary line per alert.
+    summary = []
+    # Process alerts one by one.
+    for alert in alerts:
+        # Report which alert is being read.
+        on_start(alert["number"])
+        # Build the context (code, data flow).
+        ctx = builder.build(repo, alert, run_id)
+        # Run triage, fix, validation, review and PR.
+        record = orchestrator.run(ctx)
+        # Short summary of the result.
+        line = {"alert": record.alert_number, "rule": ctx.alert.rule_id, "final_status": record.final_status.value,
+                "attempts": len(record.attempts), "pr": record.pr.url if record.pr else None,
+                "reason": record.status_reason}
+        # Add to the summary list.
+        summary.append(line)
+        # Save the summary so far, so progress survives an interruption.
+        (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        # Report the finished alert.
+        on_record(line)
+    # Save the summary (also for an empty run).
+    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    # Return the output folder.
+    return out
+
+
 # `securefix run`: full pipeline for the selected alerts.
 def cmd_run(args, settings: Settings) -> int:
     # Warn that local mode has no isolation.
@@ -115,8 +151,6 @@ def cmd_run(args, settings: Settings) -> int:
     client = _github(settings)
     # Full pipeline.
     orchestrator = build_orchestrator(settings, client, args.sandbox)
-    # Context builder.
-    builder = ContextBuilder(client)
 
     # Open alerts on the target branch.
     alerts = client.list_alerts(args.repo, ref=settings.target_ref or None)
@@ -139,32 +173,32 @@ def cmd_run(args, settings: Settings) -> int:
     run_id = str(uuid.uuid4())
     # Header line.
     print(f"Run {run_id}: {len(alerts)} alert(s) in {args.repo}")
-    # One summary line per alert.
-    summary = []
-    # Process alerts one by one.
-    for alert in alerts:
-        # Build the context (code, data flow).
-        ctx = builder.build(args.repo, alert, run_id)
-        # Run triage, fix, validation and PR.
-        record = orchestrator.run(ctx)
-        # Short summary of the result.
-        line = {"alert": record.alert_number, "rule": ctx.alert.rule_id, "final_status": record.final_status.value,
-                "attempts": len(record.attempts), "pr": record.pr.url if record.pr else None,
-                "reason": record.status_reason}
-        # Add to the summary list.
-        summary.append(line)
-        # Print the PR URL, or the reason if there is no PR.
+    # Print each result: the PR URL, or the reason if there is no PR.
+    def show(line: dict) -> None:
+        # One aligned line per alert.
         print(f"  #{line['alert']:<4} {line['final_status']:<19} attempts={line['attempts']} "
               f"{line['pr'] or line['reason'][:100]}")
 
-    # Run output folder.
-    out = settings.runs_dir / run_id
-    # Create it (it may not exist if there were no alerts).
-    out.mkdir(parents=True, exist_ok=True)
-    # Save the summary.
-    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    # Process the alerts.
+    out = run_alerts(settings, client, orchestrator, args.repo, alerts, run_id, on_record=show)
     # Tell the user where the records are.
     print(f"Records: {out}")
+    # Success exit code.
+    return 0
+
+
+# `securefix ui`: serve the dashboard on this machine only.
+def cmd_ui(args, settings: Settings) -> int:
+    # Imported here so the other commands do not load the web stack.
+    import uvicorn
+
+    # The dashboard API.
+    from securefix.api import create_app
+
+    # Tell the user where to go.
+    print(f"SecureFix dashboard: http://127.0.0.1:{args.port}")
+    # Serve on localhost only.
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=args.port, log_level="warning")
     # Success exit code.
     return 0
 
@@ -203,6 +237,11 @@ def main(argv: list[str] | None = None) -> int:
     # Sandbox mode (Docker by default).
     p.add_argument("--sandbox", choices=["docker", "local"], default="docker")
 
+    # `ui` subcommand.
+    p = sub.add_parser("ui", help="open the local dashboard")
+    # Local port.
+    p.add_argument("--port", type=int, default=8000)
+
     # Parse the command line.
     args = parser.parse_args(argv)
     # Set the log level.
@@ -218,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
             # Print usage and exit.
             parser.error("--repo is required when TARGET_REPO is not set")
     # Command name -> function.
-    handlers = {"alerts": cmd_alerts, "triage": cmd_triage, "run": cmd_run}
+    handlers = {"alerts": cmd_alerts, "triage": cmd_triage, "run": cmd_run, "ui": cmd_ui}
     # Run the command; known API errors give exit code 2.
     try:
         # Call the handler.

@@ -318,6 +318,11 @@
           },
           "title": "Failed Checks",
           "type": "array"
+        },
+        "review_feedback": {
+          "default": "",
+          "title": "Review Feedback",
+          "type": "string"
         }
       },
       "required": [

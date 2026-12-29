@@ -16,6 +16,17 @@
             }
           ],
           "default": null
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixReviewResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -74,6 +85,30 @@
       ],
       "title": "CheckStatus",
       "type": "string"
+    },
+    "CodeEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "code",
+        "reason"
+      ],
+      "title": "CodeEvidence",
+      "type": "object"
     },
     "Evidence": {
       "additionalProperties": false,
@@ -208,6 +243,73 @@
       "title": "FixProposal",
       "type": "object"
     },
+    "FixReviewResult": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_number": {
+          "title": "Alert Number",
+          "type": "integer"
+        },
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "decision": {
+          "$ref": "#/$defs/ReviewDecision"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "code_evidence": {
+          "items": {
+            "$ref": "#/$defs/CodeEvidence"
+          },
+          "title": "Code Evidence",
+          "type": "array"
+        },
+        "validation_evidence": {
+          "items": {
+            "$ref": "#/$defs/CheckName"
+          },
+          "title": "Validation Evidence",
+          "type": "array"
+        },
+        "issues": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Issues",
+          "type": "array"
+        },
+        "prompt_version": {
+          "default": "",
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alert_number",
+        "attempt",
+        "decision",
+        "confidence",
+        "summary"
+      ],
+      "title": "FixReviewResult",
+      "type": "object"
+    },
     "FixStatus": {
       "enum": [
         "FIX_PROPOSED",
@@ -308,6 +410,15 @@
       ],
       "title": "RemediationGuidance",
       "type": "object"
+    },
+    "ReviewDecision": {
+      "enum": [
+        "ACCEPTED",
+        "REJECTED",
+        "REQUIRES_HUMAN_REVIEW"
+      ],
+      "title": "ReviewDecision",
+      "type": "string"
     },
     "SecuritySeverity": {
       "enum": [

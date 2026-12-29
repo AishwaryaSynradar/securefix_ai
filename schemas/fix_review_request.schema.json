@@ -1,0 +1,610 @@
+{
+  "$defs": {
+    "Alert": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "rule_description": {
+          "default": "",
+          "title": "Rule Description",
+          "type": "string"
+        },
+        "security_severity_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecuritySeverity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cwe": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cwe",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        },
+        "html_url": {
+          "default": "",
+          "title": "Html Url",
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/Location"
+        }
+      },
+      "required": [
+        "number",
+        "rule_id",
+        "location"
+      ],
+      "title": "Alert",
+      "type": "object"
+    },
+    "AlertContext": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "repo": {
+          "pattern": "^[\\w.-]+/[\\w.-]+$",
+          "title": "Repo",
+          "type": "string"
+        },
+        "base_ref": {
+          "title": "Base Ref",
+          "type": "string"
+        },
+        "commit_sha": {
+          "title": "Commit Sha",
+          "type": "string"
+        },
+        "alert": {
+          "$ref": "#/$defs/Alert"
+        },
+        "data_flow": {
+          "items": {
+            "$ref": "#/$defs/DataFlowStep"
+          },
+          "title": "Data Flow",
+          "type": "array"
+        },
+        "code_context": {
+          "items": {
+            "$ref": "#/$defs/CodeSnippet"
+          },
+          "title": "Code Context",
+          "type": "array"
+        },
+        "context_truncated": {
+          "default": false,
+          "title": "Context Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "run_id",
+        "repo",
+        "base_ref",
+        "commit_sha",
+        "alert"
+      ],
+      "title": "AlertContext",
+      "type": "object"
+    },
+    "CheckName": {
+      "enum": [
+        "policy",
+        "sandbox_apply",
+        "compile",
+        "ruff",
+        "tests",
+        "codeql_rescan",
+        "alert_resolved",
+        "no_new_alerts"
+      ],
+      "title": "CheckName",
+      "type": "string"
+    },
+    "CheckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/CheckName"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "details": {
+          "default": "",
+          "title": "Details",
+          "type": "string"
+        },
+        "duration_s": {
+          "default": 0.0,
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "CheckStatus": {
+      "enum": [
+        "PASSED",
+        "FAILED",
+        "SKIPPED",
+        "ERROR"
+      ],
+      "title": "CheckStatus",
+      "type": "string"
+    },
+    "CodeSnippet": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "start_line",
+        "end_line",
+        "content"
+      ],
+      "title": "CodeSnippet",
+      "type": "object"
+    },
+    "DataFlowStep": {
+      "additionalProperties": false,
+      "properties": {
+        "step": {
+          "minimum": 1,
+          "title": "Step",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "source",
+            "step",
+            "sink"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "snippet": {
+          "default": "",
+          "title": "Snippet",
+          "type": "string"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "kind",
+        "path",
+        "start_line",
+        "end_line"
+      ],
+      "title": "DataFlowStep",
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "title": "Line",
+          "type": "integer"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "reason"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Location": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "start_line": {
+          "minimum": 1,
+          "title": "Start Line",
+          "type": "integer"
+        },
+        "end_line": {
+          "minimum": 1,
+          "title": "End Line",
+          "type": "integer"
+        },
+        "start_column": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Column"
+        },
+        "end_column": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Column"
+        }
+      },
+      "required": [
+        "path",
+        "start_line",
+        "end_line"
+      ],
+      "title": "Location",
+      "type": "object"
+    },
+    "NewAlert": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "security_severity_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecuritySeverity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number",
+        "rule_id",
+        "path",
+        "line"
+      ],
+      "title": "NewAlert",
+      "type": "object"
+    },
+    "RemediationGuidance": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "title": "Strategy",
+          "type": "string"
+        },
+        "allowed_files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Files",
+          "type": "array"
+        },
+        "constraints": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Constraints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "title": "RemediationGuidance",
+      "type": "object"
+    },
+    "SecuritySeverity": {
+      "enum": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "SecuritySeverity",
+      "type": "string"
+    },
+    "TriageResult": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_number": {
+          "title": "Alert Number",
+          "type": "integer"
+        },
+        "verdict": {
+          "$ref": "#/$defs/TriageVerdict"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "vulnerability_summary": {
+          "title": "Vulnerability Summary",
+          "type": "string"
+        },
+        "source": {
+          "default": "",
+          "title": "Source",
+          "type": "string"
+        },
+        "sink": {
+          "default": "",
+          "title": "Sink",
+          "type": "string"
+        },
+        "exploit_scenario": {
+          "default": "",
+          "title": "Exploit Scenario",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "false_positive_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "False Positive Reason"
+        },
+        "remediation_guidance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RemediationGuidance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prompt_version": {
+          "default": "",
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "model": {
+          "default": "",
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alert_number",
+        "verdict",
+        "confidence",
+        "vulnerability_summary"
+      ],
+      "title": "TriageResult",
+      "type": "object"
+    },
+    "TriageVerdict": {
+      "enum": [
+        "REAL_ISSUE",
+        "FALSE_POSITIVE",
+        "NEEDS_HUMAN_REVIEW"
+      ],
+      "title": "TriageVerdict",
+      "type": "string"
+    },
+    "ValidationOutcome": {
+      "enum": [
+        "PASSED",
+        "FAILED",
+        "ERROR"
+      ],
+      "title": "ValidationOutcome",
+      "type": "string"
+    },
+    "ValidationReport": {
+      "additionalProperties": false,
+      "properties": {
+        "alert_number": {
+          "title": "Alert Number",
+          "type": "integer"
+        },
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Branch"
+        },
+        "commit_sha": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit Sha"
+        },
+        "overall": {
+          "$ref": "#/$defs/ValidationOutcome"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "new_alerts": {
+          "items": {
+            "$ref": "#/$defs/NewAlert"
+          },
+          "title": "New Alerts",
+          "type": "array"
+        },
+        "feedback_for_fix_agent": {
+          "default": "",
+          "title": "Feedback For Fix Agent",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alert_number",
+        "attempt",
+        "overall"
+      ],
+      "title": "ValidationReport",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alert_context": {
+      "$ref": "#/$defs/AlertContext"
+    },
+    "triage": {
+      "$ref": "#/$defs/TriageResult"
+    },
+    "attempt": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "files_changed": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Files Changed",
+      "type": "array"
+    },
+    "unified_diff": {
+      "title": "Unified Diff",
+      "type": "string"
+    },
+    "validation_report": {
+      "$ref": "#/$defs/ValidationReport"
+    }
+  },
+  "required": [
+    "alert_context",
+    "triage",
+    "attempt",
+    "files_changed",
+    "unified_diff",
+    "validation_report"
+  ],
+  "title": "FixReviewRequest",
+  "type": "object"
+}

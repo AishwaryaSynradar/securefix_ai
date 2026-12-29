@@ -13,6 +13,8 @@ schemas are out of date.
 | `FixRequest` | Orchestrator | Fix Agent |
 | `FixProposal` | Fix Agent | Validation runner |
 | `ValidationReport` | Validation runner | Orchestrator, Fix Agent (on retry) |
+| `FixReviewRequest` | Orchestrator | Review Agent (post-fix) |
+| `FixReviewResult` | Review Agent (post-fix) | Orchestrator, Fix Agent (on retry) |
 | `RemediationRecord` | Orchestrator | `runs/` audit files, demo |
 
 ## AlertContext
@@ -64,7 +66,7 @@ around each alert/flow line, capped at 200 lines per file.
 | `alert_context` | AlertContext | yes | |
 | `triage` | TriageResult | yes | must be `REAL_ISSUE` |
 | `attempt` | int 1-3 | yes | |
-| `previous_attempts[]` | `{attempt, unified_diff, failed_checks[{name, details}]}` | no | filled on retries |
+| `previous_attempts[]` | `{attempt, unified_diff, failed_checks[{name, details}], review_feedback}` | no | filled on retries |
 
 ## FixProposal
 
@@ -77,6 +79,10 @@ around each alert/flow line, capped at 200 lines per file.
 | `explanation` | `{root_cause, change_summary, why_secure, functional_impact}` | for `FIX_PROPOSED` | |
 | `cannot_fix_reason` | string or null | for `CANNOT_FIX` | |
 | `prompt_version`, `model` | string | yes | set by code |
+
+The model itself returns `{status, edits[{path, start_line, original, replacement}], explanation,
+cannot_fix_reason}`. The Fix Agent validates that internal shape and converts the edits into
+`files_changed` and `unified_diff`.
 
 ## ValidationReport
 
@@ -92,6 +98,32 @@ around each alert/flow line, capped at 200 lines per file.
 Check names: `policy`, `sandbox_apply`, `compile`, `ruff`, `tests`, `codeql_rescan`, `alert_resolved`, `no_new_alerts`.
 Check status: `PASSED`, `FAILED` (the fix is wrong, retry), `ERROR` (infrastructure, no retry), `SKIPPED` (not run).
 
+## FixReviewRequest
+
+| Field | Type | Notes |
+|---|---|---|
+| `alert_context` | AlertContext | original code |
+| `triage` | TriageResult | constraints for the fix |
+| `attempt` | int 1-3 | |
+| `files_changed[]` | list of string | |
+| `unified_diff` | string | the change as applied |
+| `validation_report` | ValidationReport | deterministic evidence |
+
+The Fix Agent's `explanation` is intentionally absent.
+
+## FixReviewResult
+
+| Field | Type | Req | Notes |
+|---|---|---|---|
+| `alert_number`, `attempt` | int | yes | set by code |
+| `decision` | `ACCEPTED / REJECTED / REQUIRES_HUMAN_REVIEW` | yes | |
+| `confidence` | 0.0 - 1.0 | yes | below threshold forces human review |
+| `summary` | string | yes | non-empty; downgrade reasons are appended |
+| `code_evidence[]` | `{path, code, reason}` | for accept/reject | `code` must be an exact quote |
+| `validation_evidence[]` | check names | for accept/reject | each must have passed |
+| `issues[]` | list of string | for `REJECTED` | feedback for the next attempt |
+| `prompt_version`, `model` | string | yes | set by code |
+
 ## RemediationRecord
 
 | Field | Type | Notes |
@@ -100,7 +132,7 @@ Check status: `PASSED`, `FAILED` (the fix is wrong, retry), `ERROR` (infrastruct
 | `final_status` | `PR_CREATED / FALSE_POSITIVE / NEEDS_HUMAN_REVIEW / FAILED` | |
 | `status_reason` | string | human-readable reason |
 | `triage` | TriageResult or null | null if the Review Agent could not run |
-| `attempts[]` | `{fix_proposal, validation_report}` | one per Fix Agent call |
+| `attempts[]` | `{fix_proposal, validation_report, review}` | one per Fix Agent call; `review` is optional |
 | `pr` | `{url, number, draft: true}` or null | `draft` can only be `true` |
 | `started_at`, `finished_at` | ISO 8601 UTC | |
 

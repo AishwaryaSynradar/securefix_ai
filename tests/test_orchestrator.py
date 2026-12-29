@@ -10,7 +10,9 @@ from securefix.schemas import (
     CheckStatus,
     FinalStatus,
     FixProposal,
+    FixReviewResult,
     FixStatus,
+    ReviewDecision,
     TriageVerdict,
     ValidationOutcome,
     ValidationReport,
@@ -18,13 +20,24 @@ from securefix.schemas import (
 
 
 class FakeReview:
-    def __init__(self, result=None, error=None):
+    def __init__(self, result=None, error=None, decisions=(), review_error=None):
         self.result, self.error = result, error
+        self.decisions, self.review_error = list(decisions), review_error
+        self.requests = []
 
     def run(self, ctx):
         if self.error:
             raise self.error
         return self.result
+
+    def review_fix(self, request):
+        self.requests.append(request)
+        if self.review_error:
+            raise self.review_error
+        decision = self.decisions.pop(0) if self.decisions else ReviewDecision.ACCEPTED
+        issues = ["use a bound parameter"] if decision is ReviewDecision.REJECTED else []
+        return FixReviewResult(alert_number=request.alert_context.alert.number, attempt=request.attempt,
+                               decision=decision, confidence=0.9, summary=f"review {decision.value}", issues=issues)
 
 
 class FakeFix:
@@ -93,7 +106,42 @@ def test_happy_path_creates_draft_pr(tmp_path, alert_context, triage, fix_propos
     saved = json.loads((tmp_path / alert_context.run_id / "alert-1.json").read_text())
     assert saved["final_status"] == "PR_CREATED"
     trace = (tmp_path / alert_context.run_id / "alert-1.trace.jsonl").read_text().splitlines()
-    assert [json.loads(t)["event"] for t in trace] == ["start", "triage", "fix", "validate", "pr", "finish"]
+    events = [json.loads(t) for t in trace]
+    assert [e["event"] for e in events if e["event"] != "begin"] == [
+        "start", "triage", "fix", "validate", "review", "pr", "finish"]
+    assert [e["stage"] for e in events if e["event"] == "begin"] == ["triage", "fix", "validate", "review",
+                                                                     "create_pr"]
+    assert record.attempts[0].review.decision is ReviewDecision.ACCEPTED
+    assert "Post-fix review" in pr.created[0]["body"]
+
+
+def test_review_rejection_retries_with_feedback(tmp_path, alert_context, triage, fix_proposal):
+    fix = FakeFix(fix_proposal)
+    review = FakeReview(triage, decisions=[ReviewDecision.REJECTED, ReviewDecision.ACCEPTED])
+    validator = FakeValidator(ValidationOutcome.PASSED, ValidationOutcome.PASSED)
+    record = make(tmp_path, triage, fix, validator, review=review)[0].run(alert_context)
+    assert record.final_status is FinalStatus.PR_CREATED and len(record.attempts) == 2
+    assert "use a bound parameter" in fix.requests[1].previous_attempts[0].review_feedback
+    assert "explanation" not in review.requests[0].model_dump_json()
+
+
+def test_review_rejections_share_attempt_limit(tmp_path, alert_context, triage, fix_proposal):
+    review = FakeReview(triage, decisions=[ReviewDecision.REJECTED] * 2)
+    validator = FakeValidator(ValidationOutcome.FAILED, ValidationOutcome.PASSED, ValidationOutcome.PASSED)
+    orch, pr = make(tmp_path, triage, FakeFix(fix_proposal), validator, review=review)
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.FAILED and len(record.attempts) == 3
+    assert len(review.requests) == 2 and pr.created == []
+
+
+def test_review_human_or_error_blocks_pr(tmp_path, alert_context, triage, fix_proposal):
+    for review in (FakeReview(triage, decisions=[ReviewDecision.REQUIRES_HUMAN_REVIEW]),
+                   FakeReview(triage, review_error=AgentError("down"))):
+        orch, pr = make(tmp_path, triage, FakeFix(fix_proposal), FakeValidator(ValidationOutcome.PASSED),
+                        review=review)
+        record = orch.run(alert_context)
+        assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW and pr.created == []
+        assert len(record.attempts) == 1
 
 
 def test_false_positive_stops_before_fix(tmp_path, alert_context, triage, fix_proposal):

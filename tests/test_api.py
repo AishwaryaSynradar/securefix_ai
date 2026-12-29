@@ -1,0 +1,157 @@
+import copy
+import dataclasses
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from securefix import cli
+from securefix.api import create_app, progress
+from securefix.config import load_settings
+from securefix.github import GitHubError
+from securefix.orchestrator import Orchestrator
+from securefix.schemas import TriageVerdict, ValidationOutcome
+
+from conftest import load_example, load_fixture
+from test_orchestrator import FakeFix, FakePR, FakeReview, FakeValidator
+
+H = {"X-SecureFix": "1"}
+
+
+def wire(monkeypatch, settings, gate=None, fail=False):
+    """Replace GitHub, the context builder and the models with fakes."""
+    from securefix.schemas import AlertContext, FixProposal, TriageResult
+
+    ctx = AlertContext.model_validate(load_example("alert_context"))
+    triage = TriageResult.model_validate(load_example("triage_result"))
+    fp = load_example("fix_proposal")
+    one = load_fixture("codeql_alert_sqli.json")
+    one["number"] = 1
+    two = copy.deepcopy(one)
+    two["number"] = 2
+    two["rule"].update(id="py/command-line-injection", description="Command injection",
+                       security_severity_level="critical")
+    three = copy.deepcopy(one)
+    three["number"] = 3
+    three["rule"].update(id="py/cookie-injection", description="Cookie injection", security_severity_level="medium")
+
+    class GH:
+        def list_alerts(self, repo, ref=None):
+            return [one, two, three]
+
+    class Builder:
+        def __init__(self, client):
+            pass
+
+        def build(self, repo, alert, run_id):
+            if gate:
+                gate.wait(5)
+            if fail:
+                raise GitHubError(f"boom {settings.github_token}")
+            a = ctx.alert.model_copy(update={"number": alert["number"], "rule_id": alert["rule"]["id"]})
+            return ctx.model_copy(update={"run_id": run_id, "repo": repo, "alert": a})
+
+    class Review(FakeReview):
+        def run(self, c):
+            base = triage.model_copy(update={"alert_number": c.alert.number})
+            if c.alert.number == 2:
+                return base.model_copy(update={"verdict": TriageVerdict.FALSE_POSITIVE,
+                                               "false_positive_reason": "strict allow-list"})
+            return base
+
+    class Fix(FakeFix):
+        def run(self, request):
+            return super().run(request).model_copy(update={"alert_number": request.alert_context.alert.number})
+
+    class Validator:
+        def validate(self, c, t, p):
+            outcome = ValidationOutcome.PASSED if c.alert.number == 1 else ValidationOutcome.FAILED
+            return FakeValidator(outcome).validate(c, t, p)
+
+    def build(s, client, sandbox):
+        assert sandbox in ("docker", "local")
+        return Orchestrator(Review(), Fix(FixProposal.model_validate(fp)), Validator(), FakePR(), s.runs_dir)
+
+    monkeypatch.setattr(cli, "_github", lambda s: GH())
+    monkeypatch.setattr(cli, "ContextBuilder", Builder)
+    monkeypatch.setattr(cli, "build_orchestrator", build)
+
+
+def make_settings(tmp_path):
+    return dataclasses.replace(load_settings(), target_repo="o/r", target_ref="refs/heads/main", runs_dir=tmp_path,
+                               github_token="ghsecret", openai_api_key="sksecret", max_attempts=3)
+
+
+@pytest.fixture()
+def app_client(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path)
+    gate = threading.Event()
+    wire(monkeypatch, settings, gate)
+    return TestClient(create_app(settings), base_url="http://127.0.0.1"), gate
+
+
+def wait(client, run_id):
+    for _ in range(100):
+        r = client.get(f"/api/runs/{run_id}").json()
+        if r["state"] != "running":
+            return r
+        time.sleep(0.05)
+    raise AssertionError("run did not finish")
+
+
+def test_full_run_through_api(app_client):
+    client, gate = app_client
+    assert "SecureFix AI" in client.get("/").text
+    cfg = client.get("/api/config")
+    assert "secret" not in cfg.text and cfg.json()["repo"] == "o/r"
+    assert {a["status"] for a in client.get("/api/alerts").json()} == {"NOT_STARTED"}
+
+    run_id = client.post("/api/runs", json={"alerts": [1, 2], "sandbox": "local"}, headers=H).json()["run_id"]
+    assert client.post("/api/runs", json={"alerts": [3]}, headers=H).status_code == 409
+    live = {a["number"]: a["status"] for a in client.get("/api/alerts").json()}
+    assert live == {1: "RUNNING", 2: "RUNNING", 3: "NOT_STARTED"}
+    gate.set()
+
+    done = wait(client, run_id)
+    first, second = done["alerts"]
+    assert first["final_status"] == "PR_CREATED" and {s["state"] for s in first["steps"]} == {"done"}
+    assert [s["state"] for s in second["steps"]] == ["done", "done"] + ["skipped"] * 4
+    record = client.get(f"/api/runs/{run_id}/alerts/1").json()
+    assert record["attempts"][0]["review"]["decision"] == "ACCEPTED" and record["rule_id"]
+    after = {a["number"]: a for a in client.get("/api/alerts").json()}
+    assert after[1]["status"] == "PR_CREATED" and after[2]["run_id"] == run_id
+    assert client.get("/api/runs").json()[0]["run_id"] == run_id
+
+
+def test_api_guards(app_client):
+    client, _ = app_client
+    assert client.post("/api/runs", json={"alerts": [1]}).status_code == 403
+    evil = {**H, "Origin": "http://evil.test"}
+    assert client.post("/api/runs", json={"alerts": [1]}, headers=evil).status_code == 403
+    assert client.get("/api/config", headers={"Host": "evil.test"}).status_code == 400
+    assert client.post("/api/runs", json={"alerts": [99]}, headers=H).status_code == 400
+    assert client.post("/api/runs", json={"alerts": []}, headers=H).status_code == 422
+    assert client.get("/api/runs/..%2F..").status_code == 404
+    assert client.get("/api/runs/missing/alerts/1").status_code == 404
+
+
+def test_failed_run_hides_secrets(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path)
+    wire(monkeypatch, settings, fail=True)
+    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
+    run_id = client.post("/api/runs", json={"alerts": [1, 2]}, headers=H).json()["run_id"]
+    r = wait(client, run_id)
+    assert r["state"] == "error" and r["error"] == "boom ***"
+    assert r["alerts"][0]["steps"][0]["state"] == "failed"
+    assert {s["state"] for s in r["alerts"][1]["steps"]} == {"skipped"}
+
+
+def test_progress_resets_on_retry():
+    events = [{"event": "start"}, {"event": "triage", "verdict": "REAL_ISSUE"},
+              {"event": "fix", "attempt": 1, "status": "FIX_PROPOSED"},
+              {"event": "validate", "attempt": 1, "overall": "FAILED"},
+              {"event": "begin", "stage": "fix", "attempt": 2}]
+    p = progress(events, True)
+    assert p["attempt"] == 2
+    assert [s["state"] for s in p["steps"]] == ["done", "done", "running", "waiting", "waiting", "waiting"]

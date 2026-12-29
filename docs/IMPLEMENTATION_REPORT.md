@@ -1,0 +1,128 @@
+# Implementation Report: Agent Improvements and Dashboard
+
+29 Dec 2026
+
+## 1. Implemented functionality
+
+| Area | Status |
+|---|---|
+| Fix Agent structured edits converted into diffs | TESTED AND PASSED |
+| Independent post-fix review with evidence checks | TESTED AND PASSED |
+| Retry and stop handling in the orchestrator | TESTED AND PASSED |
+| LLM failure handling | TESTED AND PASSED |
+| Dashboard API | TESTED AND PASSED |
+| Dashboard screens (Alerts, Run Progress, Result) | TESTED AND PASSED (browser, with simulated services) |
+| Updated documentation | IMPLEMENTED |
+
+TESTED AND PASSED refers to the offline test suite with simulated model and GitHub responses.
+
+## 2. Files
+
+New:
+- `securefix/prompts/fix_review.md`
+- `securefix/api.py`
+- `securefix/web/index.html`
+- `schemas/fix_review_request.schema.json`, `schemas/fix_review_result.schema.json`
+- `schemas/examples/fix_review_request.json`, `schemas/examples/fix_review_result.json`
+- `tests/test_api.py`
+- `docs/IMPLEMENTATION_REPORT.md`
+
+Modified:
+- `securefix/schemas.py`, `securefix/llm.py`, `securefix/orchestrator.py`, `securefix/cli.py`
+- `securefix/agents/__init__.py`, `base.py`, `fix_agent.py`, `review_agent.py`
+- `securefix/prompts/fix_agent.md`, `review_agent.md`
+- `schemas/fix_request.schema.json`, `schemas/remediation_record.schema.json`
+- `tests/conftest.py`, `test_agents.py`, `test_orchestrator.py`, `test_e2e_offline.py`
+- `pyproject.toml`, `README.md`
+- `docs/PROJECT_ARCHITECTURE.md`, `FIX_AGENT_SPEC.md`, `REVIEW_AGENT_SPEC.md`, `DATA_CONTRACT.md`,
+  `ACCEPTANCE_CRITERIA.md`, `DEVELOPER_GUIDELINES.md`, `DAILY_PROGRESS.md`
+
+The earlier diff-repair, policy and sandbox changes were kept. `normalize_diff` is now used to compare
+new fixes with earlier ones.
+
+## 3. Fix Agent improvements
+
+- The model describes line edits. Code builds a valid unified diff from the real source, so malformed
+  hunks and invented context lines are no longer produced.
+- The model sees line-numbered code.
+- Edits outside allowed files, edits that don't match the source, ambiguous, overlapping or empty
+  edits, and repeated attempts are rejected.
+- Missing context returns `CANNOT_FIX` before any model call.
+
+## 4. Review Agent improvements
+
+- Triage stays in place and is less likely to dismiss an alert because another weakness shares the line.
+- A new post-fix review returns `ACCEPTED`, `REJECTED` or `REQUIRES_HUMAN_REVIEW`.
+- The reviewer gets the original code, the applied diff and the validation report, but not the Fix
+  Agent's claims.
+- Decisions need exact code quotes and references to checks that passed. Weak or unsupported decisions
+  become human review.
+
+## 5. Final JSON schemas
+
+| Schema | Change |
+|---|---|
+| `schemas/alert_context.schema.json` | unchanged |
+| `schemas/triage_result.schema.json` | unchanged |
+| `schemas/fix_request.schema.json` | added `previous_attempts[].review_feedback` |
+| `schemas/fix_proposal.schema.json` | unchanged |
+| `schemas/validation_report.schema.json` | unchanged |
+| `schemas/fix_review_request.schema.json` | new |
+| `schemas/fix_review_result.schema.json` | new |
+| `schemas/remediation_record.schema.json` | added `attempts[].review` |
+
+Old run records remain readable because the new fields are optional.
+
+## 6. Prompt improvements
+
+| Prompt | Version | Changes |
+|---|---|---|
+| `fix_agent.md` | `fix-v1` | Root-cause step, standard fixes for common weaknesses, import and lint guidance, edit format, review feedback |
+| `review_agent.md` | `review-v1` | Overlapping-weakness rule, treats input as untrusted data |
+| `fix_review.md` | `fix-review-v1` | New post-fix review instructions and evidence rules |
+
+## 7. Retry and failure handling
+
+| Situation | Handling |
+|---|---|
+| Validation `FAILED` or review `REJECTED` | Retry with feedback, max 3 attempts in total, then `FAILED` |
+| Validation `ERROR` | `NEEDS_HUMAN_REVIEW`, no retry |
+| Malformed, truncated or invalid model output | One repair round that includes the rejected answer, then a safe fallback |
+| Model unreachable or refuses | `NEEDS_HUMAN_REVIEW` |
+| Missing context | `CANNOT_FIX` for the Fix Agent, human review for the post-fix review |
+| Hallucinated edits or evidence | Rejected by code-enforced checks |
+| `CANNOT_FIX`, `FALSE_POSITIVE`, human review | Stop |
+| Validated and `ACCEPTED` | Draft PR; never merged |
+
+## 8. Backend integration status
+
+| Integration | Status |
+|---|---|
+| Agents wired into the existing orchestrator and contracts | TESTED AND PASSED |
+| Existing GitHub, sandbox and CodeQL services reused without duplication | IMPLEMENTED |
+| New local FastAPI layer for the dashboard | TESTED AND PASSED |
+
+The repository had no FastAPI backend or UI before this work, so both were added.
+
+## 9. Automated test results
+
+- `pytest -q`: 132 passed, with no API keys.
+- `ruff check securefix tests`: all checks passed.
+- Dashboard checked in the browser against simulated services: search, severity filter, selection,
+  live progress, retries, attempts, results with and without a PR, empty and error states.
+
+## 10. Remaining issues and external dependencies
+
+| Item | Status |
+|---|---|
+| Live draft PR on the target repository | BLOCKED BY EXTERNAL DEPENDENCY (GitHub token without write access) |
+| Docker sandbox mode | IMPLEMENTED BUT NOT TESTED |
+| New prompts with real OpenAI models | IMPLEMENTED BUT NOT TESTED |
+| Dashboard against the live repository | IMPLEMENTED BUT NOT TESTED |
+| Sahil's approval of the new contracts, orchestrator node and API | PENDING |
+| Choosing between `gpt-4o-mini` and `gpt-4o` for fixes | PENDING |
+
+Known limits:
+- Edits must fall inside the code windows sent to the agent.
+- If code for an alert can't be fetched, the rest of that run stops.
+- A run started from the dashboard ends if the dashboard server is stopped.

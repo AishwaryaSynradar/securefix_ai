@@ -15,6 +15,8 @@ from pydantic import ValidationError
 
 # LLM interface and its error types.
 from securefix.llm import InvalidModelOutput, LLMClient, LLMError
+# Contracts used by the shared helpers.
+from securefix.schemas import AlertContext, CodeSnippet
 
 # Placeholder for the contract type returned by `build` (TriageResult or FixProposal).
 T = TypeVar("T")
@@ -44,10 +46,14 @@ def call_with_repair(
     error = ""
     # At most 2 calls: the original and one repair.
     for _ in range(2):
+        # Raw answer, kept for the repair round.
+        answer = None
         # Try to get and validate an answer.
         try:
-            # Ask the model, validate the answer and return it with no error.
-            return build(llm.complete_json(system, prompt, model)), ""
+            # Ask the model.
+            answer = llm.complete_json(system, prompt, model)
+            # Validate the answer and return it with no error.
+            return build(answer), ""
         # The model could not be reached at all.
         except LLMError as exc:
             # Not a content problem, so do not retry here; the orchestrator sends it to human review.
@@ -60,11 +66,34 @@ def call_with_repair(
             prompt = (
                 # Original input and the error.
                 f"{user}\n\nYour previous answer was rejected by schema validation:\n{error}\n"
+                # The rejected answer itself (validation errors alone hide what was sent).
+                f"Rejected answer: {json.dumps(answer)[:4000]}\n"
                 # Ask for a corrected JSON object.
                 "Return a corrected JSON object only."
             )
     # Both calls produced invalid output; the caller decides the safe fallback.
     return None, error
+
+
+# Lines of a code window, without the final newline added by the context builder.
+def snippet_lines(snippet: CodeSnippet) -> list[str]:
+    # Drop one trailing newline, then split.
+    return snippet.content.removesuffix("\n").split("\n")
+
+
+# Serialize a request with a line-numbered copy of the code added (used as the agent's user message).
+def with_numbered_code(model, ctx: AlertContext) -> str:
+    # Plain JSON form of the request.
+    data = model.model_dump(mode="json")
+    # One numbered block per code window.
+    data["numbered_code"] = [
+        # File and its numbered lines.
+        {"path": s.path, "lines": "\n".join(f"{s.start_line + i}: {line}" for i, line in enumerate(snippet_lines(s)))}
+        # For every window.
+        for s in ctx.code_context
+    ]
+    # Pretty JSON text.
+    return json.dumps(data, indent=2)
 
 
 # Serialize a Pydantic contract to pretty JSON text (used as the agent's user message).

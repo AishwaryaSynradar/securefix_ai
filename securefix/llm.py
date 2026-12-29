@@ -65,8 +65,22 @@ class OpenAIJSONClient:
         except openai.OpenAIError as exc:
             # Wrap it so callers only need to handle LLMError.
             raise LLMError(f"OpenAI call failed: {exc}") from exc
+        # No answer at all.
+        if not resp.choices:
+            # Unusable output.
+            raise InvalidModelOutput("model returned no choices")
+        # First answer.
+        choice = resp.choices[0]
+        # The model refused to answer.
+        if getattr(choice.message, "refusal", None):
+            # Asking again will not help, so a human decides.
+            raise LLMError(f"model refused: {choice.message.refusal}")
+        # Cut off by the token limit or a content filter.
+        if getattr(choice, "finish_reason", "stop") in ("length", "content_filter"):
+            # Unusable output.
+            raise InvalidModelOutput(f"model output incomplete ({choice.finish_reason})")
         # Parse the text of the first answer (empty string if None).
-        return parse_json_object(resp.choices[0].message.content or "")
+        return parse_json_object(choice.message.content or "")
 
 
 # Parse text into a JSON object (dict), or raise InvalidModelOutput.

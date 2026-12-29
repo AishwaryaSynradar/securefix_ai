@@ -1,10 +1,15 @@
 import pytest
 
-from securefix.agents import AgentError, FixAgent, ReviewAgent
-from securefix.llm import InvalidModelOutput, LLMError
-from securefix.schemas import FixStatus, TriageVerdict
+import json
+from types import SimpleNamespace
 
-from conftest import FakeLLM, llm_fix_output, llm_triage_output
+from securefix.agents import AgentError, FixAgent, ReviewAgent
+from securefix.agents.fix_agent import Edit, build_diff
+from securefix.llm import InvalidModelOutput, LLMError, OpenAIJSONClient
+from securefix.schemas import CodeSnippet, FixReviewRequest, FixStatus, ReviewDecision, TriageVerdict
+from securefix.validation.policy import parse_unified_diff
+
+from conftest import NEW_SQL, OLD_SQL, FakeLLM, edit, llm_fix_output, llm_review_output, llm_triage_output, load_example
 
 
 # ---------------------------------------------------------------- Review Agent
@@ -15,7 +20,7 @@ def test_review_real_issue(alert_context):
     result = ReviewAgent(llm, "m-review").run(alert_context)
     assert result.verdict is TriageVerdict.REAL_ISSUE
     assert result.alert_number == 1
-    assert result.prompt_version == "review-v0"
+    assert result.prompt_version == "review-v1"
     assert result.model == "m-review"
     assert llm.calls[0]["model"] == "m-review"
     assert "py/sql-injection" in llm.calls[0]["user"]
@@ -82,14 +87,17 @@ def test_review_never_sees_fix_fields(alert_context):
 # ---------------------------------------------------------------- Fix Agent
 
 
-def test_fix_proposed(fix_request):
+def test_fix_proposed(fix_request, fix_proposal):
     llm = FakeLLM(llm_fix_output())
     proposal = FixAgent(llm, "m-fix").run(fix_request)
     assert proposal.status is FixStatus.FIX_PROPOSED
     assert proposal.alert_number == 1
     assert proposal.attempt == 1
-    assert proposal.prompt_version == "fix-v0"
-    assert proposal.unified_diff.endswith("\n")
+    assert proposal.prompt_version == "fix-v1"
+    assert proposal.unified_diff == fix_proposal.unified_diff
+    assert proposal.files_changed == ["app/db.py"]
+    sent = json.loads(llm.calls[0]["user"])
+    assert sent["numbered_code"][0]["lines"].startswith("17: def find_user")
     assert "remediation_guidance" in llm.calls[0]["user"]
 
 
@@ -108,6 +116,7 @@ def test_fix_retry_receives_previous_feedback(fix_request, fix_proposal):
             ],
         }
     )
+    req.previous_attempts[0].unified_diff = "--- a/app/db.py\n+++ b/app/db.py\n@@ -18,1 +18,1 @@\n-a\n+b\n"
     llm = FakeLLM(llm_fix_output())
     proposal = FixAgent(llm, "m").run(req)
     assert proposal.attempt == 2
@@ -116,7 +125,7 @@ def test_fix_retry_receives_previous_feedback(fix_request, fix_proposal):
 
 def test_fix_cannot_fix(fix_request):
     out = llm_fix_output(
-        status="CANNOT_FIX", files_changed=[], unified_diff="", explanation=None,
+        status="CANNOT_FIX", edits=[], explanation=None,
         cannot_fix_reason="needs changes in routes.py",
     )
     proposal = FixAgent(FakeLLM(out), "m").run(fix_request)
@@ -132,3 +141,129 @@ def test_fix_invalid_twice_becomes_cannot_fix(fix_request):
 def test_fix_llm_unreachable_raises(fix_request):
     with pytest.raises(AgentError):
         FixAgent(FakeLLM(LLMError("429")), "m").run(fix_request)
+
+
+@pytest.mark.parametrize("bad, reason", [
+    ([edit("    made_up_code()", "    pass", 18)], "not found"),
+    ([edit(OLD_SQL, NEW_SQL, path="app/routes.py")], "allowed_files"),
+    ([edit(OLD_SQL, OLD_SQL)], "does not change"),
+    ([edit(OLD_SQL, NEW_SQL), edit(OLD_SQL.splitlines()[0], "    x = 1")], "overlap"),
+])
+def test_fix_rejects_bad_edits(fix_request, bad, reason):
+    out = llm_fix_output(edits=bad)
+    llm = FakeLLM(out, out)
+    proposal = FixAgent(llm, "m").run(fix_request)
+    assert proposal.status is FixStatus.CANNOT_FIX and reason in proposal.cannot_fix_reason
+    assert "Rejected answer: {" in llm.calls[1]["user"]
+
+
+def test_fix_repairs_hallucinated_edit(fix_request):
+    llm = FakeLLM(llm_fix_output(edits=[edit("nope", "x")]), llm_fix_output())
+    assert FixAgent(llm, "m").run(fix_request).status is FixStatus.FIX_PROPOSED
+
+
+def test_fix_rejects_repeated_diff(fix_request, fix_proposal):
+    from securefix.schemas import PreviousAttempt
+
+    req = fix_request.model_copy(update={"attempt": 2, "previous_attempts": [
+        PreviousAttempt(attempt=1, unified_diff=fix_proposal.unified_diff)]})
+    proposal = FixAgent(FakeLLM(llm_fix_output(), llm_fix_output()), "m").run(req)
+    assert proposal.status is FixStatus.CANNOT_FIX and "repeats" in proposal.cannot_fix_reason
+
+
+def test_fix_without_context_skips_model(fix_request):
+    req = fix_request.model_copy(update={"alert_context": fix_request.alert_context.model_copy(
+        update={"code_context": []})})
+    llm = FakeLLM()
+    proposal = FixAgent(llm, "m").run(req)
+    assert "insufficient context" in proposal.cannot_fix_reason and llm.calls == []
+
+
+def test_build_diff_handles_offsets_and_ambiguity(alert_context):
+    lines = [f"line{i}" for i in range(1, 21)] + ["dup", "dup"]
+    ctx = alert_context.model_copy(update={"code_context": [
+        CodeSnippet(path="a.py", start_line=1, end_line=22, content="\n".join(lines) + "\n"),
+        CodeSnippet(path="a.py", start_line=50, end_line=52, content="x\ny\nz\n")]})
+    _, diff = build_diff(ctx, [Edit(**edit("line2", "a\nb", path="a.py")),
+                               Edit(**edit("y", "", path="a.py"))], ["a.py"])
+    assert "@@ -1,5 +1,6 @@" in diff and "@@ -50,3 +51,2 @@" in diff
+    assert parse_unified_diff(diff)[0].removed == ["line2", "y"]
+    with pytest.raises(ValueError, match="more than once"):
+        build_diff(ctx, [Edit(**edit("dup", "new", path="a.py"))], ["a.py"])
+    build_diff(ctx, [Edit(**edit("dup", "new", 22, path="a.py"))], ["a.py"])
+
+
+# ------------------------------------------------------------- Post-fix review
+
+
+@pytest.fixture()
+def review_request() -> FixReviewRequest:
+    return FixReviewRequest.model_validate(load_example("fix_review_request"))
+
+
+def test_post_fix_accepts(review_request):
+    llm = FakeLLM(llm_review_output())
+    result = ReviewAgent(llm, "m").review_fix(review_request)
+    assert result.decision is ReviewDecision.ACCEPTED and result.prompt_version == "fix-review-v1"
+    assert "fix-review-v1" in llm.calls[0]["system"] and '"unified_diff"' in llm.calls[0]["user"]
+
+
+def test_post_fix_rejects(review_request):
+    out = llm_review_output(decision="REJECTED", issues=["bind the parameter"])
+    assert ReviewAgent(FakeLLM(out), "m").review_fix(review_request).decision is ReviewDecision.REJECTED
+
+
+@pytest.mark.parametrize("override, reason", [
+    ({"confidence": 0.2}, "below threshold"),
+    ({"code_evidence": []}, "lacks"),
+    ({"validation_evidence": []}, "lacks"),
+    ({"code_evidence": [{"path": "app/db.py", "code": "safe_query(x)", "reason": "r"}]}, "not found"),
+    ({"issues": ["minor"]}, "issues"),
+])
+def test_post_fix_downgrades_weak_reviews(review_request, override, reason):
+    result = ReviewAgent(FakeLLM(llm_review_output(**override)), "m").review_fix(review_request)
+    assert result.decision is ReviewDecision.REQUIRES_HUMAN_REVIEW and reason in result.summary
+
+
+def test_post_fix_rejects_unpassed_evidence(review_request):
+    report = review_request.validation_report.model_copy(deep=True)
+    report.checks[3].status = type(report.checks[3].status).SKIPPED
+    req = review_request.model_copy(update={"validation_report": report, "files_changed": ["app/x.txt"]})
+    out = llm_review_output(validation_evidence=["ruff"])
+    assert "did not pass" in ReviewAgent(FakeLLM(out), "m").review_fix(req).summary
+
+
+def test_post_fix_guards_before_model(review_request):
+    report = review_request.validation_report.model_copy(deep=True)
+    report.checks.pop()
+    no_code = review_request.alert_context.model_copy(update={"code_context": []})
+    for update in ({"validation_report": report}, {"attempt": 2}, {"alert_context": no_code},
+                   {"unified_diff": "garbage"}):
+        llm = FakeLLM()
+        result = ReviewAgent(llm, "m").review_fix(review_request.model_copy(update=update))
+        assert result.decision is ReviewDecision.REQUIRES_HUMAN_REVIEW and llm.calls == []
+
+
+def test_post_fix_invalid_twice(review_request):
+    bad = llm_review_output(decision="REJECTED", issues=[])
+    result = ReviewAgent(FakeLLM(bad, bad), "m").review_fix(review_request)
+    assert result.decision is ReviewDecision.REQUIRES_HUMAN_REVIEW and result.confidence == 0.0
+
+
+# ------------------------------------------------------------------------ LLM
+
+
+@pytest.mark.parametrize("choices, error", [
+    ([], InvalidModelOutput),
+    ([SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=None, refusal="no"))], LLMError),
+    ([SimpleNamespace(finish_reason="length", message=SimpleNamespace(content="{", refusal=None))],
+     InvalidModelOutput),
+    ([SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=None, refusal=None))],
+     InvalidModelOutput),
+])
+def test_llm_handles_unusable_responses(choices, error):
+    client = OpenAIJSONClient.__new__(OpenAIJSONClient)
+    completions = SimpleNamespace(create=lambda **kw: SimpleNamespace(choices=choices))
+    client._client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    with pytest.raises(error):
+        client.complete_json("s", "u", "m")

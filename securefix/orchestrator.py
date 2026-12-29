@@ -1,4 +1,4 @@
-"""LangGraph state machine for one alert: triage -> fix -> validate (retry) -> draft PR."""
+"""LangGraph state machine for one alert: triage -> fix -> validate -> review (retry) -> draft PR."""
 
 # Allow modern type hints on older Python versions.
 from __future__ import annotations
@@ -25,10 +25,13 @@ from securefix.schemas import (
     FinalStatus,  # final outcome of the alert
     FixProposal,  # Fix Agent output
     FixRequest,  # Fix Agent input
+    FixReviewRequest,  # post-fix review input
+    FixReviewResult,  # post-fix review output
     FixStatus,  # FIX_PROPOSED / CANNOT_FIX
     PreviousAttempt,  # earlier attempt sent back to the Fix Agent
     PullRequestInfo,  # created draft PR
     RemediationRecord,  # full record saved to disk
+    ReviewDecision,  # ACCEPTED / REJECTED / REQUIRES_HUMAN_REVIEW
     TriageResult,  # Review Agent output
     TriageVerdict,  # REAL_ISSUE / FALSE_POSITIVE / NEEDS_HUMAN_REVIEW
     ValidationOutcome,  # PASSED / FAILED / ERROR
@@ -41,6 +44,9 @@ from securefix.schemas import (
 class ReviewAgentLike(Protocol):
     # Triage one alert.
     def run(self, ctx: AlertContext) -> TriageResult: ...
+
+    # Independently review a validated fix.
+    def review_fix(self, request: FixReviewRequest) -> FixReviewResult: ...
 
 
 # Interface for the Fix Agent.
@@ -110,7 +116,9 @@ class Orchestrator:
         g.add_node("fix", self._fix)
         # Step 3: deterministic validation.
         g.add_node("validate", self._validate)
-        # Step 4: open the draft PR.
+        # Step 4: Review Agent post-fix review.
+        g.add_node("review", self._review)
+        # Step 5: open the draft PR.
         g.add_node("create_pr", self._create_pr)
         # Always start with triage.
         g.add_edge(START, "triage")
@@ -118,8 +126,11 @@ class Orchestrator:
         g.add_conditional_edges("triage", self._after_triage, {"fix": "fix", "end": END})
         # After fix: validate a proposal, stop on CANNOT_FIX or error.
         g.add_conditional_edges("fix", self._after_fix, {"validate": "validate", "end": END})
-        # After validate: PR if passed, retry fix if failed, stop otherwise.
+        # After validate: review if passed, retry fix if failed, stop otherwise.
         g.add_conditional_edges("validate", self._after_validate,
+                                {"review": "review", "fix": "fix", "end": END})
+        # After review: PR if accepted, retry fix if rejected, stop otherwise.
+        g.add_conditional_edges("review", self._after_review,
                                 {"create_pr": "create_pr", "fix": "fix", "end": END})
         # Creating the PR is the last step.
         g.add_edge("create_pr", END)
@@ -162,6 +173,8 @@ class Orchestrator:
     def _triage(self, state: State) -> State:
         # Alert context.
         ctx = state["ctx"]
+        # Mark the stage as running for progress views.
+        self._trace(ctx, "begin", stage="triage")
         # Call the Review Agent.
         try:
             # Triage result.
@@ -205,11 +218,15 @@ class Orchestrator:
                     unified_diff=a.fix_proposal.unified_diff,  # earlier diff
                     # Failed checks of that attempt.
                     failed_checks=a.validation_report.failed_checks() if a.validation_report else [],
+                    # The reviewer's reasons, if it rejected that attempt.
+                    review_feedback="\n".join([a.review.summary, *a.review.issues]) if a.review else "",
                 )
                 # One entry per earlier attempt.
                 for a in attempts
             ],
         )
+        # Mark the stage as running for progress views.
+        self._trace(ctx, "begin", stage="fix", attempt=attempt)
         # Call the Fix Agent.
         try:
             # Fix proposal.
@@ -238,6 +255,8 @@ class Orchestrator:
         ctx, triage, attempts = state["ctx"], state["triage"], state["attempts"]
         # Latest attempt.
         current = attempts[-1]
+        # Mark the stage as running for progress views.
+        self._trace(ctx, "begin", stage="validate", attempt=current.fix_proposal.attempt)
         # Run all checks.
         report = self.validator.validate(ctx, triage, current.fix_proposal)
         # Trace the outcome and each check's status.
@@ -259,7 +278,50 @@ class Orchestrator:
             # Finish as FAILED.
             update.update(final_status=FinalStatus.FAILED,
                           status_reason=f"Validation failed on all {self.max_attempts} attempts; last: {failed}")
-        # Otherwise final_status stays unset: the router picks PR (passed) or retry (failed).
+        # Otherwise final_status stays unset: the router picks review (passed) or retry (failed).
+        return update
+
+    # Node: independently review a fix that passed every deterministic check.
+    def _review(self, state: State) -> State:
+        # Current state values.
+        ctx, triage, attempts = state["ctx"], state["triage"], state["attempts"]
+        # Latest attempt and its proposal.
+        current = attempts[-1]
+        # The proposal under review.
+        fix = current.fix_proposal
+        # Mark the stage as running for progress views.
+        self._trace(ctx, "begin", stage="review", attempt=fix.attempt)
+        # Only the code change and the evidence; the Fix Agent's explanation stays out.
+        request = FixReviewRequest(alert_context=ctx, triage=triage, attempt=fix.attempt,
+                                   # The change as applied and the validation evidence.
+                                   files_changed=fix.files_changed, unified_diff=fix.unified_diff,
+                                   validation_report=current.validation_report)
+        # Call the Review Agent.
+        try:
+            # Review result.
+            review = self.review_agent.review_fix(request)
+        # Agent could not answer.
+        except AgentError as exc:
+            # Trace the error.
+            self._trace(ctx, "review_error", attempt=fix.attempt, error=str(exc))
+            # Send to a human.
+            return {"final_status": FinalStatus.NEEDS_HUMAN_REVIEW, "status_reason": f"Post-fix review error: {exc}"}
+        # Trace the decision.
+        self._trace(ctx, "review", attempt=fix.attempt, decision=review.decision.value,
+                    confidence=review.confidence)
+        # Store the review on the latest attempt.
+        update: State = {"attempts": [*attempts[:-1], current.model_copy(update={"review": review})]}
+        # Uncertain review.
+        if review.decision is ReviewDecision.REQUIRES_HUMAN_REVIEW:
+            # Finish as NEEDS_HUMAN_REVIEW.
+            update.update(final_status=FinalStatus.NEEDS_HUMAN_REVIEW, status_reason=review.summary)
+        # Rejected and no attempts left.
+        elif review.decision is ReviewDecision.REJECTED and len(attempts) >= self.max_attempts:
+            # Finish as FAILED.
+            update.update(final_status=FinalStatus.FAILED,
+                          status_reason=f"Review Agent rejected attempt {fix.attempt} of {self.max_attempts}: "
+                                        f"{review.summary}")
+        # Return the update.
         return update
 
     # Node: open a draft PR for the validated branch (never merges).
@@ -268,6 +330,16 @@ class Orchestrator:
         ctx, triage, attempts = state["ctx"], state["triage"], state["attempts"]
         # Report of the passing attempt.
         report = attempts[-1].validation_report
+        # Review of that attempt.
+        review = attempts[-1].review
+        # Guard: never open a PR without both a full validation pass and an accepted review.
+        if (report.overall is not ValidationOutcome.PASSED or review is None
+                or review.decision is not ReviewDecision.ACCEPTED):
+            # Stop here.
+            return {"final_status": FinalStatus.NEEDS_HUMAN_REVIEW,
+                    "status_reason": "PR blocked: fix is not both validated and accepted"}
+        # Mark the stage as running for progress views.
+        self._trace(ctx, "begin", stage="create_pr", attempt=report.attempt)
         # Base branch name without "refs/heads/".
         base = ctx.base_ref.removeprefix("refs/heads/")
         # PR title.
@@ -290,7 +362,8 @@ class Orchestrator:
         self._trace(ctx, "pr", url=info.url)
         # Finish as PR_CREATED.
         return {"pr": info, "final_status": FinalStatus.PR_CREATED,
-                "status_reason": f"All validation checks passed on attempt {report.attempt}; draft PR opened."}
+                "status_reason": f"All validation checks passed and review accepted attempt {report.attempt}; "
+                                 "draft PR opened."}
 
     # ---------------------------------------------------------------- routing
 
@@ -315,8 +388,18 @@ class Orchestrator:
             return "end"
         # Latest report.
         report = state["attempts"][-1].validation_report
-        # PR only after full validation passed; otherwise try another fix.
-        return "create_pr" if report.overall is ValidationOutcome.PASSED else "fix"
+        # Review only after full validation passed; otherwise try another fix.
+        return "review" if report.overall is ValidationOutcome.PASSED else "fix"
+
+    # After review: stop, open PR or retry.
+    @staticmethod
+    def _after_review(state: State) -> str:
+        # Finished (human review, error or out of attempts).
+        if "final_status" in state:
+            # Stop.
+            return "end"
+        # PR only when accepted; otherwise try another fix.
+        return "create_pr" if state["attempts"][-1].review.decision is ReviewDecision.ACCEPTED else "fix"
 
     # ------------------------------------------------------------------ trace
 
@@ -351,6 +434,10 @@ def build_pr_body(ctx: AlertContext, triage: TriageResult, attempts: list[Attemp
     cwe = ", ".join(ctx.alert.cwe) or "no CWE"
     # Severity as text ("n/a" if missing).
     severity = getattr(ctx.alert.security_severity_level, "value", "n/a")
+    # Post-fix review.
+    rev = final.review
+    # One line per quoted piece of code.
+    quotes = "\n".join(f"- `{e.path}`: `{e.code.strip()}` ({e.reason})" for e in rev.code_evidence)
     # One table row per check (first line of details only).
     rows = "\n".join(
         f"| {c.name.value} | {c.status.value} | {c.details.splitlines()[0] if c.details else ''} |"
@@ -381,6 +468,11 @@ def build_pr_body(ctx: AlertContext, triage: TriageResult, attempts: list[Attemp
 | Check | Status | Details |
 |---|---|---|
 {rows}
+
+## Post-fix review (Review Agent, {rev.model}, {rev.prompt_version})
+- **Decision:** {rev.decision.value} (confidence {rev.confidence:.2f})
+- **Summary:** {rev.summary}
+{quotes}
 
 Run `{ctx.run_id}`.
 """

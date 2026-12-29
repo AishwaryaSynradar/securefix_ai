@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureFix AI</title>
+<style>
+/* Colour palette and fonts. */
+:root {
+  --paper: #f4f6f9; --sheet: #ffffff; --ink: #16233b; --muted: #5b6880; --line: #d7dde7;
+  --act: #2147c8; --bad: #b3261e; --bad-bg: #fbe4e2; --good: #1d6b45; --good-bg: #e0f2e8;
+  --warn: #8a5a00; --warn-bg: #fcf0d4; --code: Consolas, "Cascadia Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+a { color: var(--act); }
+/* Top bar. */
+header { background: var(--ink); color: #fff; }
+.bar { max-width: 1180px; margin: auto; padding: 14px 20px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+.brand { color: #fff; text-decoration: none; font-weight: 700; font-size: 18px; }
+#repo { color: #b9c4d8; }
+/* Page container. */
+main { max-width: 1180px; margin: auto; padding: 24px 20px 64px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; }
+h2 { font-size: 18px; margin: 32px 0 10px; }
+p { margin: 0 0 10px; max-width: 75ch; }
+.muted { color: var(--muted); }
+/* Keyboard focus and form controls. */
+:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+button, input, select { font: inherit; }
+button.primary { background: var(--act); color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; cursor: pointer; }
+button.primary:disabled { background: #9aa7c0; cursor: not-allowed; }
+button.plain { background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; padding: 7px 12px; cursor: pointer; color: var(--ink); }
+a.primary { display: inline-block; background: var(--act); color: #fff; border-radius: 4px; padding: 9px 16px; text-decoration: none; }
+input[type=search], select { background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; padding: 7px 10px; color: var(--ink); }
+input[type=search] { flex: 1; min-width: 200px; }
+input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--act); }
+/* Search and filter toolbar. */
+.tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 18px 0 12px; }
+/* Warnings and errors. */
+.notice { padding: 12px 14px; border-left: 4px solid var(--warn); background: var(--warn-bg); margin: 12px 0; }
+.notice.error { border-color: var(--bad); background: var(--bad-bg); overflow-wrap: anywhere; }
+/* Alerts table. */
+.scroll { overflow-x: auto; background: var(--sheet); border: 1px solid var(--line); }
+table { width: 100%; min-width: 820px; border-collapse: collapse; }
+.cwe { white-space: nowrap; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+td.check, th.check { width: 40px; padding-right: 0; }
+.code { font-family: var(--code); font-size: 13px; overflow-wrap: anywhere; }
+.sub { display: block; font-size: 13px; color: var(--muted); }
+/* Severity and status labels. */
+.tag { display: inline-block; padding: 1px 8px; border-radius: 3px; font-size: 13px; white-space: nowrap; background: #e7ebf2; }
+.critical, .high, .FAILED, .ERROR, .REJECTED { background: var(--bad-bg); color: var(--bad); }
+.medium, .NEEDS_HUMAN_REVIEW, .REQUIRES_HUMAN_REVIEW { background: var(--warn-bg); color: var(--warn); }
+.PR_CREATED, .PASSED, .ACCEPTED { background: var(--good-bg); color: var(--good); }
+.RUNNING { background: #e1e8fb; color: var(--act); }
+/* Past runs list. */
+.runs { list-style: none; padding: 0; margin: 0; background: var(--sheet); border: 1px solid var(--line); }
+.runs li { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 14px; flex-wrap: wrap; }
+.runs li:last-child { border: 0; }
+/* Run progress columns. */
+.lane { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-top: 18px; }
+.pipeline { background: var(--sheet); border: 1px solid var(--line); padding: 16px 18px; }
+.phead { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+/* Numbered pipeline steps. */
+ol.steps { list-style: none; margin: 12px 0 0; padding: 0; }
+ol.steps li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; border: 1px solid var(--line); }
+.done .num { background: var(--good); border-color: var(--good); color: #fff; }
+.failed .num { background: var(--bad); border-color: var(--bad); color: #fff; }
+.running .num { background: var(--act); border-color: var(--act); color: #fff; animation: pulse 1.4s ease-in-out infinite; }
+.skipped { opacity: .55; }
+.sstate { font-size: 13px; color: var(--muted); white-space: nowrap; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(33, 71, 200, .22); } }
+/* Before and after code panels. */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--ink); background: var(--sheet); }
+.side { min-width: 0; }
+.checks li > * { min-width: 0; }
+.side + .side { border-left: 1px solid var(--ink); }
+.side h3 { margin: 0; padding: 8px 12px; font-size: 14px; color: #fff; }
+.side.before h3 { background: var(--bad); }
+.side.after h3 { background: var(--good); }
+.lines { overflow-x: auto; padding: 6px 0; font: 13px/1.6 var(--code); }
+/* One line of code with its number. */
+.ln { display: flex; white-space: pre; padding-right: 12px; min-width: max-content; }
+.ln > span:first-child { width: 48px; flex: none; text-align: right; padding-right: 12px; color: var(--muted); user-select: none; }
+/* Removed and added lines. */
+.del { background: var(--bad-bg); }
+.add { background: var(--good-bg); }
+.gap { color: var(--muted); padding-left: 48px; }
+.file { font-family: var(--code); font-size: 14px; margin: 14px 0 6px; }
+/* Validation check results. */
+.checks { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--line); }
+.checks li { display: grid; grid-template-columns: 90px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.checks li:last-child { border: 0; }
+.checks .code { color: var(--muted); display: block; }
+details { margin-top: 4px; }
+summary { cursor: pointer; color: var(--act); font-size: 13px; }
+pre.out { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--code); background: var(--paper); padding: 8px; margin: 6px 0 0; }
+/* Post-fix review panel. */
+.review { background: var(--sheet); border: 1px solid var(--line); padding: 14px; }
+blockquote { margin: 10px 0; padding-left: 12px; border-left: 3px solid var(--line); }
+blockquote .code { display: block; white-space: pre-wrap; }
+.verdict { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 14px 0 4px; }
+/* Stack panels on narrow screens. */
+@media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } .side + .side { border-left: 0; border-top: 1px solid var(--ink); } .lane { grid-template-columns: 1fr; } }
+/* Turn off animation for users who prefer less motion. */
+@media (prefers-reduced-motion: reduce) { .running .num { animation: none; } }
+</style>
+</head>
+<body>
+<!-- Top bar with the target repository. -->
+<header><div class="bar"><a class="brand" href="#/">SecureFix AI</a><span id="repo"></span></div></header>
+<!-- Screens are drawn here. -->
+<main id="main" aria-live="polite">Loading…</main>
+<script>
+// Readable names for alert statuses.
+const STATUS = { NOT_STARTED: "Not started", RUNNING: "Running", PR_CREATED: "PR created",
+  FALSE_POSITIVE: "False positive", NEEDS_HUMAN_REVIEW: "Needs human review", FAILED: "Failed" };
+// Readable names for pipeline step states.
+const STEP = { waiting: "Waiting", running: "In progress", done: "Done", failed: "Failed", skipped: "Skipped" };
+// Title and trust reason for each validation check.
+const CHECKS = {
+  policy: ["Change policy", "The change only touches the allowed files, stays small and hides nothing from scanners."],
+  sandbox_apply: ["Change applies", "The proposed edit matches the real source code."],
+  compile: ["Code compiles", "The edited Python is syntactically valid."],
+  ruff: ["Lint", "The edit adds no new lint problems such as undefined names."],
+  tests: ["Regression tests", "Everything the test suite checked before still works."],
+  codeql_rescan: ["CodeQL rescan", "GitHub's own CodeQL scanner analysed the fixed branch."],
+  alert_resolved: ["Alert resolved", "CodeQL no longer finds the original vulnerability."],
+  no_new_alerts: ["No new alerts", "The fix introduced no new medium or higher severity alerts."],
+};
+// Where every screen is drawn.
+const main = document.getElementById("main");
+// Shared page state. The sandbox choice is remembered by the browser.
+let config = { repo: "", max_attempts: 3 }, timer = null, sandbox = localStorage.getItem("sandbox") || "docker";
+
+// Create a page element. Text is inserted as plain text, never as HTML.
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k in el && typeof v !== "string") el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat().filter(x => x != null && x !== false));
+  return el;
+}
+// Call the dashboard API. Sending a body makes it a POST.
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-SecureFix": "1" },
+    body: JSON.stringify(body) } : {});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`);
+  return data;
+}
+// Small coloured label.
+const tag = (kind, text) => h("span", { class: `tag ${kind || ""}` }, text || kind || "none");
+// Label for an alert status.
+const status = s => tag(s, STATUS[s] || s);
+// Red error message.
+const errorBox = msg => h("div", { class: "notice error", role: "alert" }, msg);
+// Turn a value like FIX_PROPOSED into 'Fix proposed'.
+const words = s => (s || "").replaceAll("_", " ").toLowerCase().replace(/^./, c => c.toUpperCase());
+
+// Screen 1: the alerts list.
+async function home() {
+  // Refresh settings and see whether a run is active.
+  config = await api("/api/config");
+  // Placeholders filled once data arrives.
+  const list = h("div", {}, h("p", { class: "muted" }, "Loading alerts from GitHub…"));
+  const past = h("div");
+  // Page layout, with a link to any active run.
+  main.replaceChildren(
+    h("h1", {}, "Open CodeQL alerts"),
+    h("p", { class: "muted" }, "Select the alerts you want fixed. Each fix is checked and reviewed before a draft pull request is opened."),
+    config.active_run ? h("div", { class: "notice" }, "A run is in progress. ", h("a", { href: `#/run/${config.active_run}` }, "View progress")) : "",
+    list, h("h2", {}, "Past runs"), past);
+  // Load the latest past runs.
+  api("/api/runs").then(runs => {
+    past.replaceChildren(runs.length ? h("ul", { class: "runs" }, runs.slice(0, 10).map(r => h("li", {},
+      h("a", { href: `#/run/${r.run_id}` }, new Date(r.saved_at * 1000).toLocaleString()),
+      h("span", { class: "muted" }, `${r.alerts.length} alert${r.alerts.length === 1 ? "" : "s"}`),
+      h("span", {}, Object.entries(r.alerts.reduce((m, a) => (m[a.final_status] = (m[a.final_status] || 0) + 1, m), {}))
+        .map(([s, n]) => `${STATUS[s] || s}: ${n}`).join(", ") || "Nothing processed"))))
+      : h("p", { class: "muted" }, "No runs yet. Select an alert above to start the first one."));
+  }).catch(e => past.replaceChildren(errorBox(e.message)));
+  // Load open alerts from GitHub.
+  let alerts;
+  try { alerts = await api("/api/alerts"); }
+  catch (e) { list.replaceChildren(errorBox(e.message), h("button", { class: "plain", onclick: home }, "Try again")); return; }
+  // Nothing to fix.
+  if (!alerts.length) { list.replaceChildren(h("p", {}, "GitHub reports no open CodeQL alerts for this repository.")); return; }
+
+  // Alert numbers ticked by the user.
+  const selected = new Set();
+  // Search box.
+  const search = h("input", { type: "search", placeholder: "Search by issue, rule, file or number", "aria-label": "Search alerts" });
+  // Severity filter.
+  const sev = h("select", { "aria-label": "Severity" }, h("option", { value: "" }, "All severities"),
+    ["critical", "high", "medium", "low"].map(s => h("option", { value: s }, words(s))));
+  // Sandbox choice.
+  const box = h("select", { "aria-label": "Sandbox", onchange: e => { sandbox = e.target.value; localStorage.setItem("sandbox", sandbox); warn.hidden = sandbox !== "local"; } },
+    h("option", { value: "docker" }, "Docker sandbox"), h("option", { value: "local" }, "Local sandbox"));
+  box.value = sandbox;
+  // Warning shown only for the local sandbox.
+  const warn = h("div", { class: "notice", hidden: sandbox !== "local" }, "The local sandbox runs the repository's code on this computer. Use it only for repositories you trust.");
+  // Button that starts a run.
+  const go = h("button", { class: "primary", onclick: start });
+  // Space for start errors.
+  const err = h("div");
+  // Select-all checkbox.
+  const all = h("input", { type: "checkbox", "aria-label": "Select all shown alerts" });
+  // Table rows.
+  const body = h("tbody");
+  // Alerts matching the search and severity filter.
+  const shown = () => {
+    const q = search.value.trim().toLowerCase().replace(/^#/, "");
+    return alerts.filter(a => (!sev.value || a.security_severity_level === sev.value) &&
+      (!q || [a.number, a.rule_id, a.rule_description, a.location.path, ...a.cwe].join(" ").toLowerCase().includes(q)));
+  };
+  // Update the select-all checkbox and the start button.
+  function sync() {
+    const rows = shown(), n = rows.filter(a => selected.has(a.number)).length;
+    all.checked = rows.length > 0 && n === rows.length; all.indeterminate = n > 0 && n < rows.length;
+    go.disabled = !selected.size || !!config.active_run;
+    go.textContent = selected.size ? `Fix ${selected.size} alert${selected.size === 1 ? "" : "s"}` : "Select alerts to fix";
+  }
+  // Redraw the table.
+  function draw() {
+    const rows = shown();
+    body.replaceChildren(...(rows.length ? rows.map(a => {
+      const issue = a.rule_description || a.rule_id;
+      // Where an alert leads: live progress, its result, or nowhere.
+      const target = a.status === "RUNNING" ? `#/run/${a.run_id}` : a.run_id ? `#/run/${a.run_id}/${a.number}` : null;
+      return h("tr", {},
+        h("td", { class: "check" }, h("input", { type: "checkbox", checked: selected.has(a.number), "aria-label": `Select alert ${a.number}`,
+          onchange: e => { e.target.checked ? selected.add(a.number) : selected.delete(a.number); sync(); } })),
+        h("td", {}, `#${a.number}`),
+        h("td", {}, target ? h("a", { href: target }, issue) : issue, h("span", { class: "sub code" }, a.rule_id)),
+        h("td", {}, tag(a.security_severity_level, a.security_severity_level ? words(a.security_severity_level) : "None")),
+        h("td", { class: "cwe" }, a.cwe.join(", ") || "–"),
+        h("td", { class: "code" }, `${a.location.path}:${a.location.start_line}`),
+        h("td", {}, target ? h("a", { href: target, "aria-label": `${STATUS[a.status]}: open alert ${a.number}` }, status(a.status)) : status(a.status)));
+    }) : [h("tr", {}, h("td", { colspan: "7", class: "muted" }, "No alerts match. Clear the search or severity filter."))]));
+    sync();
+  }
+  // Start a run for the selected alerts and open its progress.
+  async function start() {
+    go.disabled = true; err.replaceChildren();
+    try { const r = await api("/api/runs", { alerts: [...selected], sandbox: box.value }); location.hash = `#/run/${r.run_id}`; }
+    catch (e) { err.replaceChildren(errorBox(e.message)); sync(); }
+  }
+  // Select or clear every alert currently shown.
+  all.onchange = () => { shown().forEach(a => all.checked ? selected.add(a.number) : selected.delete(a.number)); draw(); };
+  // Redraw when a filter changes.
+  search.oninput = draw; sev.onchange = draw;
+  // Put the toolbar and table on the page.
+  list.replaceChildren(h("div", { class: "tools" }, search, sev, box, go), warn, err,
+    h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "check" }, all),
+      ["Alert", "Issue", "Severity", "CWE", "Location", "Status"].map(t => h("th", {}, t)))), body)));
+  draw();
+}
+
+// Screen 2: progress of one run.
+async function run(id) {
+  const head = h("div"), lane = h("div", { class: "lane" });
+  main.replaceChildren(h("a", { href: "#/" }, "Back to alerts"), h("h1", { style: "margin-top:10px" }, "Run progress"), head, lane);
+  // Last response drawn, so unchanged progress keeps keyboard focus.
+  let last = "";
+  // Fetch and draw progress until the run ends.
+  const tick = async () => {
+    if (!lane.isConnected) return;
+    let r;
+    try { r = await api(`/api/runs/${id}`); } catch (e) { head.replaceChildren(errorBox(e.message)); return; }
+    const now = JSON.stringify(r);
+    if (now === last) { timer = setTimeout(tick, 1500); return; }
+    last = now;
+    // Header with how many alerts are finished.
+    const finished = r.alerts.filter(a => a.final_status).length;
+    head.replaceChildren(h("p", { class: "muted" }, r.state === "running"
+      ? `${finished} of ${r.alerts.length} finished. You can leave this page; the run continues.`
+      : `${finished} of ${r.alerts.length} finished.`), r.error ? errorBox(`The run stopped: ${r.error}`) : "");
+    // One numbered pipeline per alert.
+    lane.replaceChildren(...r.alerts.map(a => h("section", { class: "pipeline" },
+      h("div", { class: "phead" }, h("strong", {}, `Alert #${a.alert}`),
+        a.final_status ? status(a.final_status) : h("span", { class: "muted" }, a.started ? "Working" : "Queued")),
+      h("span", { class: "sub" }, a.attempt ? `Attempt ${a.attempt} of ${config.max_attempts}` : "No fix attempted yet"),
+      h("ol", { class: "steps" }, a.steps.map((s, i) => h("li", { class: s.state },
+        h("span", { class: "num" }, String(i + 1)),
+        h("div", {}, h("div", {}, s.title), h("span", { class: "sub" }, s.note), s.detail ? h("span", { class: "sub" }, `Result: ${s.detail.includes(" ") ? s.detail : words(s.detail)}`) : null),
+        h("span", { class: "sstate" }, STEP[s.state])))),
+      a.final_status ? h("p", { style: "margin:10px 0 0" }, h("a", { href: `#/run/${id}/${a.alert}` }, "Open result")) : null)));
+    // Check again in 1.5 seconds.
+    if (r.state === "running" && lane.isConnected) timer = setTimeout(tick, 1500);
+  };
+  tick();
+}
+
+// Split a unified diff into before and after lines for each file.
+function sides(diff) {
+  const files = []; let f, a = 0, b = 0, inHunk = false;
+  const lines = diff.replace(/\n$/, "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+    // Start of a new file.
+    if (l.startsWith("--- ") && (lines[i + 1] || "").startsWith("+++ ") && (!inHunk || l.startsWith("--- a/"))) {
+      f = { path: lines[i + 1].slice(4).replace(/^b\//, ""), before: [], after: [] }; files.push(f); i++; inHunk = false; continue;
+    }
+    if (!f) continue;
+    // Start of a hunk. A gap marker separates hunks.
+    if (m) { if (inHunk) { f.before.push({ gap: 1 }); f.after.push({ gap: 1 }); } a = +m[1]; b = +m[2]; inHunk = true; continue; }
+    // Ignore lines outside hunks and no-newline markers.
+    if (!inHunk || l.startsWith("\\")) continue;
+    const t = l.slice(1);
+    // Removed lines go before, added lines after, and context to both.
+    if (l[0] === "-") f.before.push({ n: a++, t, k: "del" });
+    else if (l[0] === "+") f.after.push({ n: b++, t, k: "add" });
+    else { f.before.push({ n: a++, t }); f.after.push({ n: b++, t }); }
+  }
+  return files;
+}
+// Draw one side of the code comparison.
+const pane = (kind, title, rows) => h("div", { class: `side ${kind}` }, h("h3", {}, title),
+  h("div", { class: "lines" }, rows.map(r => r.gap ? h("div", { class: "gap" }, "…")
+    : h("div", { class: `ln ${r.k || ""}` }, h("span", {}, String(r.n)), h("span", {}, r.t || " ")))));
+
+// Draw one fix attempt: code, checks and review.
+function attemptView(at) {
+  const fx = at.fix_proposal, v = at.validation_report, rv = at.review;
+  // The Fix Agent proposed nothing.
+  if (fx.status === "CANNOT_FIX") return h("div", { class: "notice" }, `No change was proposed: ${fx.cannot_fix_reason}`);
+  const files = sides(fx.unified_diff);
+  // Code comparison, reasoning, checks and review.
+  return h("div", {},
+    h("h2", {}, "Before and after"),
+    fx.explanation ? h("p", {}, fx.explanation.change_summary) : null,
+    files.length ? files.map(f => h("div", {}, h("div", { class: "file" }, f.path),
+      h("div", { class: "pair" }, pane("before", "Before", f.before), pane("after", "After", f.after))))
+      : h("pre", { class: "out" }, fx.unified_diff),
+    fx.explanation ? [h("h2", {}, "Fix Agent's reasoning"), h("p", {}, fx.explanation.why_secure),
+      h("p", { class: "muted" }, `Effect on behaviour: ${fx.explanation.functional_impact}`)] : null,
+    h("h2", {}, "Check results"),
+    v ? h("ul", { class: "checks" }, v.checks.map(c => {
+      // Readable check name and why it matters.
+      const [name, why] = CHECKS[c.name] || [c.name, ""];
+      const [first, ...rest] = (c.details || "").split("\n");
+      return h("li", {}, h("div", {}, tag(c.status, words(c.status))), h("div", {},
+        h("strong", {}, name), h("div", {}, c.status === "PASSED" ? why : c.status === "SKIPPED" ? "Not run." :
+          c.status === "ERROR" ? "This check couldn't run, so the fix can't be trusted yet." : "This check found a problem with the fix."),
+        first ? h("span", { class: "code" }, first) : null,
+        rest.length ? h("details", {}, h("summary", {}, "Show full output"), h("pre", { class: "out" }, rest.join("\n"))) : null));
+    })) : h("p", { class: "muted" }, "This change was not checked."),
+    h("h2", {}, "Independent review"),
+    rv ? h("div", { class: "review" }, h("div", { class: "verdict", style: "margin-top:0" }, tag(rv.decision,
+        { ACCEPTED: "Accepted", REJECTED: "Rejected", REQUIRES_HUMAN_REVIEW: "Requires human review" }[rv.decision]),
+        h("span", { class: "muted" }, `${Math.round(rv.confidence * 100)}% confidence`)),
+      h("p", { style: "margin-top:10px" }, rv.summary),
+      rv.issues.length ? h("ul", {}, rv.issues.map(i => h("li", {}, i))) : null,
+      rv.code_evidence.map(e => h("blockquote", {}, h("span", { class: "code" }, e.code), h("span", { class: "sub" }, `${e.path}: ${e.reason}`))),
+      rv.validation_evidence.length ? h("span", { class: "sub" }, "Relied on: " + rv.validation_evidence.map(c => (CHECKS[c] || [c])[0]).join(", ")) : null)
+      : h("p", { class: "muted" }, "Not reviewed. The review only runs once every check passes."));
+}
+
+// Screen 3: result of one alert.
+async function result(id, n) {
+  let r;
+  try { r = await api(`/api/runs/${id}/alerts/${n}`); }
+  catch (e) { main.replaceChildren(h("a", { href: "#/" }, "Back to alerts"), errorBox(e.message)); return; }
+  const t = r.triage, view = h("div");
+  // Only https pull request links are shown.
+  const prOk = r.pr && /^https:\/\//.test(r.pr.url);
+  // Picker to inspect earlier attempts.
+  let picker = null;
+  if (r.attempts.length > 1) {
+    picker = h("div", { class: "tools" }, h("label", { for: "att" }, "Showing"),
+      h("select", { id: "att", onchange: e => view.replaceChildren(attemptView(r.attempts[e.target.value])) },
+        r.attempts.map((a, i) => h("option", { value: String(i), selected: i === r.attempts.length - 1 }, `Attempt ${a.fix_proposal.attempt} of ${r.attempts.length}`))));
+  }
+  // Show the latest attempt first.
+  view.replaceChildren(r.attempts.length ? attemptView(r.attempts.at(-1)) : h("p", { class: "muted", style: "margin-top:20px" }, "No code was changed for this alert."));
+  main.replaceChildren(
+    h("a", { href: `#/run/${id}` }, "Back to run"), h("h1", { style: "margin-top:10px" }, `Alert #${r.alert_number}`),
+    r.rule_id ? h("span", { class: "sub code" }, r.rule_id) : "",
+    h("div", { class: "verdict" }, status(r.final_status), prOk ? h("a", { class: "primary", href: r.pr.url, target: "_blank", rel: "noopener noreferrer" }, `Open draft PR #${r.pr.number}`) : null),
+    prOk ? h("p", { class: "muted" }, "Review the pull request on GitHub. SecureFix never merges changes.") : h("div", { class: "notice" }, r.status_reason),
+    ...(t ? [h("h2", {}, t.verdict === "REAL_ISSUE" ? "What was wrong" : "What the Review Agent found"), h("p", {}, t.vulnerability_summary),
+      t.exploit_scenario ? h("p", {}, h("strong", {}, "How it could be abused: "), t.exploit_scenario) : "",
+      t.source || t.sink ? h("p", { class: "muted" }, `Untrusted input enters at ${t.source || "an unknown place"} and is used at ${t.sink || "an unknown place"}.`) : "",
+      t.evidence.length ? h("details", {}, h("summary", {}, "Show the lines behind this finding"),
+        t.evidence.map(e => h("blockquote", {}, h("span", { class: "code" }, `${e.path}:${e.line}`), e.reason))) : ""] : []),
+    picker || "", view);
+}
+
+// Choose a screen from the address: #/ , #/run/<id> or #/run/<id>/<alert>.
+async function route() {
+  // Stop polling for the previous screen.
+  clearTimeout(timer);
+  const [, page, id, n] = location.hash.split("/");
+  window.scrollTo(0, 0);
+  try {
+    if (page === "run" && id) await (n ? result(id, n) : run(id));
+    else await home();
+    document.getElementById("repo").textContent = config.repo ? config.repo + (config.ref ? ` (${config.ref.replace("refs/heads/", "")})` : "") : "No repository set";
+  } catch (e) { main.replaceChildren(errorBox(e.message)); }
+}
+// Redraw when the address changes.
+window.addEventListener("hashchange", route);
+// Load settings, then show the first screen.
+api("/api/config").then(c => { config = c; route(); }).catch(e => main.replaceChildren(errorBox(e.message)));
+</script>
+</body>
+</html>

@@ -229,12 +229,14 @@ class Sandbox:
         # Test results BEFORE the fix.
         base_tests = self._pytest(ws, "base.xml")
 
-        # 1. Apply
-        check = self._exec(ws, [*GIT, "apply", "--check", "--whitespace=nowarn", f"{STATE_DIR}/fix.diff"])
+        # 1. Apply (-C1: at least 1 context line must match on each side; LLMs often get outer context wrong).
+        apply = [*GIT, "apply", "-C1", "--whitespace=nowarn"]
+        # Dry run first.
+        check = self._exec(ws, [*apply, "--check", f"{STATE_DIR}/fix.diff"])
         # Dry run worked, so apply for real.
         if check.returncode == 0:
             # Apply the diff to the files.
-            check = self._exec(ws, [*GIT, "apply", "--whitespace=nowarn", f"{STATE_DIR}/fix.diff"])
+            check = self._exec(ws, [*apply, f"{STATE_DIR}/fix.diff"])
         # Record the sandbox_apply result.
         results.append(self._result(CheckName.SANDBOX_APPLY, check.returncode == 0, t0,
                                     # Success message.

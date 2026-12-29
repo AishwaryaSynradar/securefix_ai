@@ -14,7 +14,7 @@ from securefix.schemas import CheckName, CheckResult, CheckStatus, FinalStatus
 from securefix.validation.runner import ValidationRunner
 from securefix.validation.sandbox import LocalExecutor, Sandbox
 
-from conftest import EXAMPLES, ROOT, FakeLLM, load_example, llm_fix_output, llm_triage_output
+from conftest import EXAMPLES, OLD_SQL, ROOT, FakeLLM, edit, llm_fix_output, llm_review_output, llm_triage_output
 
 pytestmark = pytest.mark.skipif(
     not (importlib.util.find_spec("flask") and importlib.util.find_spec("yaml") and shutil.which("git")),
@@ -72,7 +72,7 @@ def build(tmp_path, llm_review, llm_fix):
 
 
 def test_e2e_first_attempt_creates_draft_pr(tmp_path, alert_context):
-    orch, gh = build(tmp_path, FakeLLM(llm_triage_output()), FakeLLM(llm_fix_output()))
+    orch, gh = build(tmp_path, FakeLLM(llm_triage_output(), llm_review_output()), FakeLLM(llm_fix_output()))
     record = orch.run(alert_context)
 
     assert record.final_status is FinalStatus.PR_CREATED, record.status_reason
@@ -83,9 +83,10 @@ def test_e2e_first_attempt_creates_draft_pr(tmp_path, alert_context):
 
 
 def test_e2e_retry_after_ineffective_fix(tmp_path, alert_context):
-    weak = load_example("fix_request")["previous_attempts"][0]["unified_diff"]
-    llm_fix = FakeLLM(llm_fix_output(unified_diff=weak), llm_fix_output())
-    orch, gh = build(tmp_path, FakeLLM(llm_triage_output()), llm_fix)
+    old = OLD_SQL.splitlines()[0]
+    weak = edit(old, old.replace("{name}", "{name.replace(chr(39), '')}"), 18)
+    llm_fix = FakeLLM(llm_fix_output(edits=[weak]), llm_fix_output())
+    orch, gh = build(tmp_path, FakeLLM(llm_triage_output(), llm_review_output()), llm_fix)
     record = orch.run(alert_context)
 
     assert record.final_status is FinalStatus.PR_CREATED

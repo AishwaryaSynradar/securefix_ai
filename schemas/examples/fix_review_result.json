@@ -1,0 +1,14 @@
+{
+  "alert_number": 1,
+  "attempt": 1,
+  "decision": "ACCEPTED",
+  "confidence": 0.94,
+  "summary": "User input is now passed as a bound parameter, so it can no longer change the SQL. The checks confirm the original alert is gone.",
+  "code_evidence": [
+    {"path": "app/db.py", "code": "row = conn.execute(query, (name,)).fetchone()", "reason": "name is bound as a parameter instead of being inserted into the SQL text."}
+  ],
+  "validation_evidence": ["tests", "alert_resolved", "no_new_alerts"],
+  "issues": [],
+  "prompt_version": "fix-review-v1",
+  "model": "gpt-4o"
+}

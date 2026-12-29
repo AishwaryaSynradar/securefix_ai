@@ -61,8 +61,26 @@ def llm_triage_output(**overrides) -> dict:
     return data
 
 
+def edit(original, replacement, start_line=None, path="app/db.py") -> dict:
+    return {"path": path, "start_line": start_line, "original": original, "replacement": replacement}
+
+
+OLD_SQL = "    query = f\"SELECT id, name, email FROM users WHERE name = '{name}'\"\n" \
+          "    row = conn.execute(query).fetchone()"
+NEW_SQL = '    query = "SELECT id, name, email FROM users WHERE name = ?"\n' \
+          "    row = conn.execute(query, (name,)).fetchone()"
+
+
 def llm_fix_output(**overrides) -> dict:
-    data = load_example("fix_proposal")
+    example = load_example("fix_proposal")
+    data = {"status": "FIX_PROPOSED", "edits": [edit(OLD_SQL, NEW_SQL, 18)],
+            "explanation": example["explanation"], "cannot_fix_reason": None}
+    data.update(overrides)
+    return data
+
+
+def llm_review_output(**overrides) -> dict:
+    data = load_example("fix_review_result")
     for key in ("alert_number", "attempt", "prompt_version", "model"):
         data.pop(key)
     data.update(overrides)

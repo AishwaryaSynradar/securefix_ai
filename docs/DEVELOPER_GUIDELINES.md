@@ -39,6 +39,7 @@ securefix triage --context schemas/examples/alert_context.json   # Review Agent 
 securefix run --alert 1 2                          # full pipeline for alerts 1 and 2
 securefix run --all                                # all open alerts (max 10)
 securefix run --all --sandbox local                # dev only, no isolation
+securefix ui                                       # dashboard at http://127.0.0.1:8000
 ```
 
 Results go to `runs/{run_id}/`:
@@ -46,6 +47,20 @@ Results go to `runs/{run_id}/`:
 - `alert-{n}.json`: full record (triage, every attempt, every check, PR link)
 - `alert-{n}.trace.jsonl`: step-by-step trace
 - `summary.json`: one line per alert
+
+### Running the dashboard in a browser
+
+1. Fill in `.env`, including `TARGET_REPO`. The dashboard always uses that repository.
+2. Activate the venv in the project folder and run `securefix ui`. If port 8000 is busy, use `securefix ui --port 8001`.
+3. Open http://127.0.0.1:8000 in your browser.
+4. Search or filter the alerts and tick the ones to fix.
+5. Choose a sandbox. Use **Local sandbox** when Docker is not installed and you trust the repository.
+6. Click **Fix N alerts** to open the progress screen.
+7. When an alert finishes, click **Open result** to see the before and after code, the checks and the draft PR link.
+8. Stop the dashboard with `Ctrl+C` in the terminal. Keep the terminal open while a run is in progress.
+
+Do not open `securefix/web/index.html` directly from disk. It needs the server started by `securefix ui`.
+Restart the server after changing `.env` or Python code.
 
 ## 3. Project layout and ownership
 
@@ -57,6 +72,7 @@ Results go to `runs/{run_id}/`:
 | `securefix/orchestrator.py` | LangGraph flow, retry, records, PR body | Aishwarya |
 | `securefix/github/` | GitHub API client, alert context builder | Sahil |
 | `securefix/validation/` | Policy, sandbox, CodeQL checks, runner | Sahil |
+| `securefix/api.py`, `securefix/web/` | Dashboard and its local API | Aishwarya |
 | `securefix/cli.py`, `config.py`, `llm.py` | Entry point, settings, OpenAI client | Both |
 | `demo_target/` | Vulnerable demo app | Sahil |
 | `docs/` | Specs and plans | Both |
@@ -68,13 +84,16 @@ The owner reviews changes to their area.
 
 ### Architecture (do not break)
 
-- **Review Agent = pre-fix triage only.** It returns `REAL_ISSUE`, `FALSE_POSITIVE` or `NEEDS_HUMAN_REVIEW`. It never reviews a fix.
+- **Review Agent = triage and post-fix review.** `run()` triages with `REAL_ISSUE`, `FALSE_POSITIVE` or `NEEDS_HUMAN_REVIEW`. `review_fix()` reviews a validated fix with `ACCEPTED`, `REJECTED` or `REQUIRES_HUMAN_REVIEW`. Keep their prompts and contracts separate.
 - **Fix Agent = fix only.** It returns a minimal unified diff (`FIX_PROPOSED`) or `CANNOT_FIX`. It never decides whether an alert is real.
+- **Diffs are built by code.** The fix model returns edits, and `build_diff()` turns them into the unified diff.
+- **Dashboard and CLI share one pipeline.** Change how alerts are processed in `run_alerts()` in `securefix/cli.py`.
 - **Validation is deterministic.** No AI in `securefix/validation/`.
 - **Only `REAL_ISSUE` reaches the Fix Agent.**
 - **Max 3 fix attempts**, then `FAILED`.
 - **Infrastructure errors** (Docker down, GitHub API error, CodeQL timeout) go to `NEEDS_HUMAN_REVIEW`. They do not use up an attempt.
-- **No PR unless all 8 checks pass.** Ruff may be `SKIPPED` only when no `.py` file changed.
+- **No PR unless all 8 checks pass and the review accepts.** Ruff may be `SKIPPED` only when no `.py` file changed.
+- **Review sees code and evidence only.** Do not pass the Fix Agent's explanation to it.
 - **PRs are always drafts. SecureFix never merges.** Do not add any merge call.
 
 ### Contracts
@@ -98,7 +117,8 @@ The owner reviews changes to their area.
 ### Style
 
 - Comment every line: a `#` comment above each statement, or a trailing comment on fields and enum values. Follow the existing files.
-- Line length is 120 at most.
+- In `securefix/web/index.html`, comment each style section, function and main step. Show record text with the `h()` helper so it is never treated as HTML.
+- Python line length is 120 at most.
 - Reuse existing code. Do not add new modules unless needed.
 - Do not invent API behavior. Check the GitHub or OpenAI docs first.
 - Keep security decisions explainable: every verdict, check and final status needs a reason in the record.
@@ -118,6 +138,7 @@ Both must pass.
 - `tests/conftest.py` has `FakeLLM` and helpers for writing agent tests without OpenAI.
 - `test_sandbox_local.py` runs the real local sandbox against `demo_target/`.
 - `test_e2e_offline.py` runs the full pipeline with simulated GitHub and CodeQL.
+- `test_api.py` drives the dashboard API with fakes.
 - Every change needs a test, and every bug fix needs a test that reproduces the bug.
 
 ## 6. Git workflow
