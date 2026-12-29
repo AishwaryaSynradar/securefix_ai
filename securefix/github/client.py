@@ -9,6 +9,8 @@ import io
 import shutil
 # Extract the repository tarball.
 import tarfile
+# Wait between retries.
+import time
 # Filesystem paths.
 from pathlib import Path
 
@@ -26,10 +28,62 @@ class GitHubError(RuntimeError):
         self.status = status
 
 
+# Responses that usually succeed when a read is tried again.
+_TRANSIENT = {502, 503, 504}
+# Longest pause the client will sit through; a longer rate limit is reported instead.
+_MAX_WAIT_S = 60.0
+
+
+# True when GitHub refused the request because of a rate limit (the request was not processed).
+def _rate_limited(resp) -> bool:
+    # 429 is always a rate limit.
+    if resp.status_code == 429:
+        # Rate limited.
+        return True
+    # A 403 can be a rate limit or a missing permission; headers and text tell them apart.
+    return resp.status_code == 403 and (
+        "retry-after" in resp.headers or resp.headers.get("x-ratelimit-remaining") == "0"
+        or "rate limit" in resp.text.lower())
+
+
+# Seconds to wait before trying again.
+def _retry_delay(resp, attempt: int) -> float:
+    # GitHub may say exactly how long.
+    if "retry-after" in resp.headers:
+        # Use its value.
+        return float(resp.headers["retry-after"])
+    # Primary rate limit: wait until the reset time.
+    if resp.headers.get("x-ratelimit-remaining") == "0" and "x-ratelimit-reset" in resp.headers:
+        # Seconds from now until the reset.
+        return max(1.0, float(resp.headers["x-ratelimit-reset"]) - time.time())
+    # Otherwise back off: 1, 2, 4 seconds.
+    return float(2 ** attempt)
+
+
+# Plain-language cause for common failures.
+def _hint(status: int, method: str, limited: bool) -> str:
+    # Rate limit.
+    if limited:
+        # Say so.
+        return " (GitHub rate limit reached; try again later)"
+    # Bad or expired token.
+    if status == 401:
+        # Say so.
+        return " (GITHUB_TOKEN is invalid or expired)"
+    # Missing permission; GitHub answers 404 to writes on repositories the token cannot change.
+    if status == 403 or (status == 404 and method != "GET"):
+        # Say what to check.
+        return " (blocked: check that GITHUB_TOKEN has access and permissions for this repository)"
+    # No extra advice.
+    return ""
+
+
 # Thin wrapper around the GitHub REST endpoints SecureFix needs.
 class GitHubClient:
     # Create an authenticated session; fails fast without a token.
-    def __init__(self, token: str, api_url: str = "https://api.github.com", timeout_s: float = 30.0):
+    def __init__(self, token: str, api_url: str = "https://api.github.com", timeout_s: float = 30.0,
+                 # Retry limit; `sleep` is injectable so tests do not really wait.
+                 max_retries: int = 3, sleep=time.sleep):
         # Every call needs a token, so stop early with a clear message.
         if not token:
             # Report the missing token.
@@ -38,6 +92,10 @@ class GitHubClient:
         self.api_url = api_url.rstrip("/")
         # Timeout for each HTTP request.
         self.timeout_s = timeout_s
+        # Retries after the first try.
+        self.max_retries = max_retries
+        # Waits between retries.
+        self.sleep = sleep
         # Reuse one connection pool for all calls.
         self.session = requests.Session()
         # Headers sent with every request.
@@ -58,23 +116,53 @@ class GitHubClient:
     def _request(self, method: str, path: str, *, accept: str | None = None, **kwargs) -> requests.Response:
         # Optional per-request Accept header (e.g. SARIF or raw file content).
         headers = {"Accept": accept} if accept else {}
-        # Network problems become GitHubError.
-        try:
-            # Perform the request.
-            resp = self.session.request(
-                # HTTP method, full URL, extra headers and timeout.
-                method, f"{self.api_url}{path}", headers=headers, timeout=self.timeout_s, **kwargs
+        # Only reads are safe to repeat after a network or server error (a write may already have happened).
+        is_read = method == "GET"
+        # First try plus retries.
+        for attempt in range(self.max_retries + 1):
+            # Whether another try is allowed.
+            more = attempt < self.max_retries
+            # Network problems are caught here.
+            try:
+                # Perform the request.
+                resp = self.session.request(
+                    # HTTP method, full URL, extra headers and timeout.
+                    method, f"{self.api_url}{path}", headers=headers, timeout=self.timeout_s, **kwargs
+                )
+            # Connection error, timeout, DNS failure, etc.
+            except requests.RequestException as exc:
+                # Retry reads.
+                if is_read and more:
+                    # Back off.
+                    self.sleep(2 ** attempt)
+                    # Try again.
+                    continue
+                # Wrap it with the method and path for context.
+                raise GitHubError(f"{method} {path} failed: {exc}") from exc
+            # Successful response.
+            if resp.status_code < 400:
+                # Done.
+                return resp
+            # Rate limits reject the request, so any method can be repeated.
+            limited = _rate_limited(resp)
+            # Retry rate limits, and temporary server errors on reads.
+            if more and (limited or (is_read and resp.status_code in _TRANSIENT)):
+                # How long to pause.
+                delay = _retry_delay(resp, attempt)
+                # Only wait for short pauses.
+                if delay <= _MAX_WAIT_S:
+                    # Pause.
+                    self.sleep(delay)
+                    # Try again.
+                    continue
+            # Include the status, the likely cause and the start of the body.
+            raise GitHubError(
+                # Message and status code.
+                f"{method} {path} -> {resp.status_code}{_hint(resp.status_code, method, limited)}: {resp.text[:300]}",
+                resp.status_code,
             )
-        # Connection error, timeout, DNS failure, etc.
-        except requests.RequestException as exc:
-            # Wrap it with the method and path for context.
-            raise GitHubError(f"{method} {path} failed: {exc}") from exc
-        # Any 4xx or 5xx response is an error.
-        if resp.status_code >= 400:
-            # Include the status and the start of the body for debugging.
-            raise GitHubError(f"{method} {path} -> {resp.status_code}: {resp.text[:300]}", resp.status_code)
-        # Successful response.
-        return resp
+        # Only reachable with a negative retry limit.
+        raise GitHubError(f"{method} {path} failed: no attempt was made")
 
     # GET a single JSON resource, dropping parameters that are None.
     def _get_json(self, path: str, **params):

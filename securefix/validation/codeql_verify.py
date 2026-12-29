@@ -55,33 +55,41 @@ class CodeQLVerifier:
         try:
             # Poll until done, failed or timed out.
             while True:
-                # Analyses on the branch for exactly this commit.
+                # Analyses of exactly the pushed commit.
                 analyses = [a for a in self.client.list_analyses(repo, ref=ref)
+                            # Older commits do not count.
                             if a.get("commit_sha") == commit_sha]
-                # The analysis exists.
-                if analyses:
-                    # Error messages reported by CodeQL, if any.
-                    errors = [a.get("error") for a in analyses if a.get("error")]
-                    # CodeQL ran but reported problems: results cannot be trusted.
-                    if errors:
-                        # Infrastructure error, a human decides.
-                        return _result(CheckName.CODEQL_RESCAN, CheckStatus.ERROR,
-                                       f"CodeQL analysis reported errors: {errors}", t0)
-                    # Analysis completed cleanly.
-                    return _result(CheckName.CODEQL_RESCAN, CheckStatus.PASSED,
-                                   f"CodeQL analysis {analyses[0].get('id')} completed for {commit_sha[:7]}", t0)
-                # CodeQL workflow runs for this commit that finished without success.
-                failed = [r for r in self.client.list_workflow_runs(repo, commit_sha)
-                          if "codeql" in (r.get("name") or "").lower()
-                          and r.get("status") == "completed" and r.get("conclusion") != "success"]
-                # The workflow failed, so no analysis will ever appear.
+                # CodeQL workflow runs for the commit (empty if CodeQL runs some other way).
+                runs = [r for r in self.client.list_workflow_runs(repo, commit_sha)
+                        # Match by workflow name.
+                        if "codeql" in (r.get("name") or "").lower()]
+                # A run that ended badly means the results cannot be trusted.
+                failed = [r for r in runs if r.get("status") == "completed"
+                          # Skipped and neutral runs are not failures.
+                          and r.get("conclusion") not in ("success", "skipped", "neutral")]
+                # Report it.
                 if failed:
                     # First failed run.
                     run = failed[0]
-                    # Infrastructure error with a link to the run.
+                    # Infrastructure error.
                     return _result(CheckName.CODEQL_RESCAN, CheckStatus.ERROR,
+                                   # Run id, conclusion and link.
                                    f"CodeQL workflow run {run.get('id')} ended with {run.get('conclusion')}: "
                                    f"{run.get('html_url', '')}", t0)
+                # One language can finish before another, so wait until no CodeQL run is still going.
+                if analyses and all(r.get("status") == "completed" for r in runs):
+                    # Errors reported inside the analyses.
+                    errors = [a.get("error") for a in analyses if a.get("error")]
+                    # The analysis itself failed.
+                    if errors:
+                        # Infrastructure error.
+                        return _result(CheckName.CODEQL_RESCAN, CheckStatus.ERROR,
+                                       # The messages.
+                                       f"CodeQL analysis reported errors: {errors}", t0)
+                    # Every CodeQL run finished and results exist.
+                    return _result(CheckName.CODEQL_RESCAN, CheckStatus.PASSED,
+                                   # Which analysis.
+                                   f"CodeQL analysis {analyses[0].get('id')} completed for {commit_sha[:7]}", t0)
                 # Waited too long.
                 if self.clock() >= deadline:
                     # Infrastructure error with a hint about the workflow trigger.

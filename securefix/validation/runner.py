@@ -151,7 +151,7 @@ class ValidationRunner:
             try:
                 # New content of each changed file, read from the patched workspace.
                 files = {
-                    c.path: (workspace / c.path).read_text(encoding="utf-8")
+                    c.path: (workspace / c.path).read_bytes().decode("utf-8")
                     for c in parse_unified_diff(proposal.unified_diff)
                 }
                 # Create the commit and branch on GitHub (this triggers CodeQL).
@@ -161,7 +161,7 @@ class ValidationRunner:
                     f"SecureFix: fix {ctx.alert.rule_id} (alert #{ctx.alert.number}, attempt {proposal.attempt})",
                 )
             # Push or file read failed.
-            except (GitHubError, OSError) as exc:
+            except (GitHubError, OSError, UnicodeDecodeError) as exc:
                 # Infrastructure error recorded under the rescan check.
                 checks.append(CheckResult(name=CheckName.CODEQL_RESCAN, status=CheckStatus.ERROR,
                                           details=f"push to {branch} failed: {exc}",

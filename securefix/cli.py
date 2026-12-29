@@ -28,8 +28,8 @@ from securefix.github.context import ContextBuilder
 from securefix.llm import LLMError, OpenAIJSONClient
 # The LangGraph state machine.
 from securefix.orchestrator import Orchestrator
-# Contract for the `triage` command input.
-from securefix.schemas import AlertContext
+# Contracts for the `triage` input and for alerts that cannot be read.
+from securefix.schemas import AlertContext, FinalStatus, RemediationRecord, utcnow
 # CodeQL rescan checks.
 from securefix.validation.codeql_verify import CodeQLVerifier
 # Runs all 8 checks.
@@ -104,6 +104,41 @@ def cmd_triage(args, settings: Settings) -> int:
     return 0
 
 
+# Save a record and trace for an alert whose context could not be built, so the run can continue.
+def _context_failure(out: Path, repo: str, alert: dict, run_id: str, exc: Exception,
+                     # Values that must never be written to disk.
+                     secrets: tuple[str, ...]) -> RemediationRecord:
+    # Error text.
+    error = str(exc)
+    # Mask each configured secret.
+    for secret in filter(None, secrets):
+        # Replace it.
+        error = error.replace(secret, "***")
+    # A person has to look at this alert.
+    record = RemediationRecord(run_id=run_id, repo=repo, alert_number=alert["number"],
+                               # Final status and cause.
+                               final_status=FinalStatus.NEEDS_HUMAN_REVIEW,
+                               # Explain what failed.
+                               status_reason=f"Could not read the alert context: {error}", finished_at=utcnow())
+    # Events in the same format as the orchestrator's trace, for the dashboard.
+    events = [
+        # The failed stage.
+        {"event": "context_error", "error": error, "rule_id": (alert.get("rule") or {}).get("id", "")},
+        # The outcome.
+        {"event": "finish", "final_status": record.final_status.value, "reason": record.status_reason},
+    ]
+    # One JSON line per event.
+    (out / f"alert-{alert['number']}.trace.jsonl").write_text(
+        # Add timestamp and alert number.
+        "".join(json.dumps({"ts": utcnow().isoformat(), "alert": alert["number"], **e}) + "\n" for e in events),
+        # Text encoding.
+        encoding="utf-8")
+    # The full record.
+    (out / f"alert-{alert['number']}.json").write_text(record.model_dump_json(indent=2), encoding="utf-8")
+    # Return it for the summary.
+    return record
+
+
 # Run the pipeline for each alert, save summary.json and call on_record after each one.
 def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestrator, repo: str,
                # Optional callbacks report progress to the caller.
@@ -120,12 +155,24 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
     for alert in alerts:
         # Report which alert is being read.
         on_start(alert["number"])
+        # Rule id, known even if the context cannot be built.
+        rule = (alert.get("rule") or {}).get("id", "")
         # Build the context (code, data flow).
-        ctx = builder.build(repo, alert, run_id)
-        # Run triage, fix, validation, review and PR.
-        record = orchestrator.run(ctx)
+        try:
+            # Context for this alert.
+            ctx = builder.build(repo, alert, run_id)
+        # Missing file, API error or unexpected alert data affects only this alert.
+        except (GitHubError, KeyError, ValueError) as exc:
+            # Record it and carry on.
+            record = _context_failure(out, repo, alert, run_id, exc,
+                                      # Keys to mask.
+                                      (getattr(settings, "github_token", ""), getattr(settings, "openai_api_key", "")))
+        # Context is ready.
+        else:
+            # Run triage, fix, validation, review and PR.
+            record = orchestrator.run(ctx)
         # Short summary of the result.
-        line = {"alert": record.alert_number, "rule": ctx.alert.rule_id, "final_status": record.final_status.value,
+        line = {"alert": record.alert_number, "rule": rule, "final_status": record.final_status.value,
                 "attempts": len(record.attempts), "pr": record.pr.url if record.pr else None,
                 "reason": record.status_reason}
         # Add to the summary list.
@@ -177,7 +224,7 @@ def cmd_run(args, settings: Settings) -> int:
     def show(line: dict) -> None:
         # One aligned line per alert.
         print(f"  #{line['alert']:<4} {line['final_status']:<19} attempts={line['attempts']} "
-              f"{line['pr'] or line['reason'][:100]}")
+              f"{line['pr'] or line['reason']}")
 
     # Process the alerts.
     out = run_alerts(settings, client, orchestrator, args.repo, alerts, run_id, on_record=show)

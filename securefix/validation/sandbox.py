@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 # Read the current user id on Linux/macOS for Docker file ownership.
 import os
+# Recognize secret environment variables.
+import re
 # Find executables (docker, git) on PATH.
 import shutil
 # Run external commands.
@@ -40,7 +42,16 @@ STATE_DIR = ".securefix"
 # Where target-repo dependencies are installed in Docker mode.
 DEPS_DIR = f"{STATE_DIR}/deps"
 # Git command that does not complain about folder ownership inside containers.
-GIT = ["git", "-c", "safe.directory=*"]
+# core.autocrlf=false stops Git on Windows from rewriting line endings while applying a fix.
+GIT = ["git", "-c", "safe.directory=*", "-c", "core.autocrlf=false"]
+# Names of environment variables that hold credentials.
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY", re.I)
+
+
+# Environment for code from the target repository: the host environment without credentials.
+def safe_env() -> dict[str, str]:
+    # Keep everything except variables whose name marks them as secret.
+    return {name: value for name, value in os.environ.items() if not SECRET_NAME.search(name)}
 
 
 # Interface for "something that runs a command in the workspace".
@@ -95,7 +106,9 @@ class DockerExecutor:
             # Disable networking.
             docker += ["--network", "none"]
         # Run the container and capture its output.
-        return subprocess.run(docker + [self.image, *cmd], capture_output=True, text=True, timeout=timeout_s)
+        return subprocess.run(docker + [self.image, *cmd], capture_output=True, text=True, encoding="utf-8",
+                              # Unreadable bytes must not crash the check.
+                              errors="replace", timeout=timeout_s)
 
 
 # Development fallback: runs the same commands directly on this machine.
@@ -117,7 +130,9 @@ class LocalExecutor:
             # Replace "python" with the full interpreter path.
             cmd = [sys.executable, *cmd[1:]]
         # Run the command and capture its output.
-        return subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=timeout_s)
+        return subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              # Target code must never see the GitHub token or the OpenAI key.
+                              env=safe_env(), timeout=timeout_s)
 
 
 # Test totals from one pytest run.
@@ -230,14 +245,8 @@ class Sandbox:
         base_tests = self._pytest(ws, "base.xml")
 
         # 1. Apply (-C1: at least 1 context line must match on each side; LLMs often get outer context wrong).
-        apply = [*GIT, "apply", "-C1", "--whitespace=nowarn"]
-        # Dry run first.
-        check = self._exec(ws, [*apply, "--check", f"{STATE_DIR}/fix.diff"])
-        # Dry run worked, so apply for real.
-        if check.returncode == 0:
-            # Apply the diff to the files.
-            check = self._exec(ws, [*apply, f"{STATE_DIR}/fix.diff"])
-        # Record the sandbox_apply result.
+        # Apply the diff, keeping the line endings of Windows (CRLF) files.
+        check = self._apply(ws, changed)
         results.append(self._result(CheckName.SANDBOX_APPLY, check.returncode == 0, t0,
                                     # Success message.
                                     "diff applied cleanly" if check.returncode == 0
@@ -309,10 +318,12 @@ class Sandbox:
         # Test results AFTER the fix, plus the process for error output.
         after_tests, after_proc = self._pytest_with_proc(ws, "after.xml")
         # The repository has no tests at all.
-        if base_tests is None or base_tests.total == 0:
+        if base_tests is None or base_tests.passed == 0:
             # Cannot prove no regression: infrastructure error, a human decides.
             results.append(CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
-                                       details="no regression tests found at base commit",
+                                       details="no passing regression tests at the base commit; "
+                                               # Most common cause in local mode.
+                                               "check that the repository's dependencies are installed",
                                        duration_s=round(time.monotonic() - t0, 2)))
             # Stop here.
             return results
@@ -333,6 +344,39 @@ class Sandbox:
                                     summary if passed else f"{summary}\n{_output(after_proc)}"))
         # All sandbox checks done.
         return results
+
+    # Apply fix.diff. The diff uses LF, so pure CRLF files are converted to LF first and restored afterwards.
+    def _apply(self, ws: Path, changed: list[str]) -> subprocess.CompletedProcess:
+        # Files that use CRLF on every line.
+        crlf: list[Path] = []
+        # Look at each file the diff touches.
+        for path in (ws / name for name in changed):
+            # Current bytes (empty for a missing file).
+            data = path.read_bytes() if path.is_file() else b""
+            # Only convert when every newline is CRLF, so mixed files are never altered.
+            if data.count(b"\r\n") and data.count(b"\r\n") == data.count(b"\n"):
+                # Temporarily use LF.
+                path.write_bytes(data.replace(b"\r\n", b"\n"))
+                # Remember to restore it.
+                crlf.append(path)
+        # Restore the endings even if Git fails.
+        try:
+            # git apply command.
+            apply = [*GIT, "apply", "-C1", "--whitespace=nowarn"]
+            # Dry run first.
+            proc = self._exec(ws, [*apply, "--check", f"{STATE_DIR}/fix.diff"])
+            # Apply only when the dry run succeeds.
+            if proc.returncode == 0:
+                # Change the files.
+                proc = self._exec(ws, [*apply, f"{STATE_DIR}/fix.diff"])
+            # Result of the last command.
+            return proc
+        # Always runs.
+        finally:
+            # Put CRLF back on converted files.
+            for path in crlf:
+                # Convert every LF line ending.
+                path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
 
     # Run Ruff on `files` and count violations per (file, rule); None if Ruff output is unreadable.
     def _ruff(self, ws: Path, files: list[str]) -> Counter | None:

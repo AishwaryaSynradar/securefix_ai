@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from securefix import cli
 from securefix.api import create_app, progress
 from securefix.config import load_settings
-from securefix.github import GitHubError
 from securefix.orchestrator import Orchestrator
 from securefix.schemas import TriageVerdict, ValidationOutcome
 
@@ -48,7 +47,7 @@ def wire(monkeypatch, settings, gate=None, fail=False):
             if gate:
                 gate.wait(5)
             if fail:
-                raise GitHubError(f"boom {settings.github_token}")
+                raise RuntimeError(f"boom {settings.github_token}")
             a = ctx.alert.model_copy(update={"number": alert["number"], "rule_id": alert["rule"]["id"]})
             return ctx.model_copy(update={"run_id": run_id, "repo": repo, "alert": a})
 

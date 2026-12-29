@@ -270,9 +270,12 @@ class Orchestrator:
         failed = [c.name.value for c in report.checks if c.status in (CheckStatus.FAILED, CheckStatus.ERROR)]
         # Infrastructure problem: send to a human, do not use up an attempt.
         if report.overall is ValidationOutcome.ERROR:
+            # The actual error messages, so the cause (for example a 403) is visible in the result.
+            errors = "; ".join(f"{c.name.value}: {c.details}" for c in report.checks if c.status is CheckStatus.ERROR)
             # Finish as NEEDS_HUMAN_REVIEW.
             update.update(final_status=FinalStatus.NEEDS_HUMAN_REVIEW,
-                          status_reason=f"Validation infrastructure error on attempt {report.attempt}: {failed}")
+                          status_reason=f"Validation infrastructure error on attempt {report.attempt}: "
+                                        f"{errors or failed}")
         # Fix failed and no attempts left.
         elif report.overall is ValidationOutcome.FAILED and len(attempts) >= self.max_attempts:
             # Finish as FAILED.

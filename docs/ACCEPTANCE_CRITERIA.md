@@ -43,8 +43,8 @@ Each criterion is pass/fail and points to the code or test that enforces it.
 | V2 | `sandbox_apply` | `git apply -C1 --check` and `git apply -C1` succeed on the alert commit | Diff does not apply | Docker or image missing, repo download failed, dependency install failed, timeout |
 | V3 | `compile` | `py_compile` succeeds on changed Python files | Syntax error | - |
 | V4 | `ruff` | No new (file, rule) violations versus base | New violation | Ruff produced no JSON |
-| V5 | `tests` | Passed >= base passed and failed <= base failed | Regression | No tests at base |
-| V6 | `codeql_rescan` | CodeQL analysis exists for the pushed commit | - | Push failed, workflow failed, timeout (20 min), API error |
+| V5 | `tests` | Passed >= base passed and failed <= base failed | Regression | No passing tests at base |
+| V6 | `codeql_rescan` | CodeQL analysis exists for the pushed commit and no CodeQL run is still going | - | Push failed, workflow failed, timeout (20 min), API error |
 | V7 | `alert_resolved` | No open instance of the alert on the autofix branch | Alert still open | API error |
 | V8 | `no_new_alerts` | No new branch-only alert with severity medium/high/critical | New medium+ alert | API error |
 
