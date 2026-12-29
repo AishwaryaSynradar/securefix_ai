@@ -197,6 +197,9 @@ class GitHubClient:
         """Create one commit on top of `base_sha` with the given file contents and a new branch for it."""
         # Tree (folder snapshot) of the base commit.
         base_tree = self._get_json(f"/repos/{repo}/git/commits/{base_sha}")["tree"]["sha"]
+        # Existing file modes, so executable files stay executable.
+        listing = self._get_json(f"/repos/{repo}/git/trees/{base_tree}", recursive=1)
+        modes = {e["path"]: e["mode"] for e in listing.get("tree", []) if e.get("mode") in ("100644", "100755")}
         # New tree = base tree with our changed files replaced.
         tree = self._request(
             # Create a tree object.
@@ -208,7 +211,7 @@ class GitHubClient:
                 # One entry per changed file.
                 "tree": [
                     # Regular file with its new content.
-                    {"path": path, "mode": "100644", "type": "blob", "content": content}
+                    {"path": path, "mode": modes.get(path, "100644"), "type": "blob", "content": content}
                     # For every changed file.
                     for path, content in files.items()
                 ],

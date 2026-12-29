@@ -15,8 +15,6 @@ import uuid
 from importlib import resources
 # Filesystem paths.
 from pathlib import Path
-# Fixed sandbox choices.
-from typing import Literal
 
 # Web framework.
 from fastapi import FastAPI, HTTPException, Request
@@ -65,7 +63,6 @@ class RunRequest(BaseModel):
     # Reject unknown fields.
     model_config = ConfigDict(extra="forbid")
     alerts: list[int] = Field(min_length=1, max_length=50)  # alert numbers
-    sandbox: Literal["docker", "local"] = "docker"  # where fixes are tested
 
 
 # Turn an alert's trace into the state of each step.
@@ -106,6 +103,11 @@ def progress(events: list[dict], started: bool) -> dict:
         elif name == "finish":
             # Remember the outcome.
             final = e.get("final_status")
+            if e.get("crashed"):
+                stage = next((k for k, v in state.items() if v == "running"), None) or \
+                    ("context" if state["triage"] == "waiting" else None)
+                if stage:
+                    state[stage], detail[stage] = "failed", e.get("reason", "")
         # A stage errored.
         elif name and name.endswith("_error"):
             # Map to its step.
@@ -166,16 +168,17 @@ def create_app(settings: Settings) -> FastAPI:
 
     # Error text with any secret removed.
     def safe(exc: Exception) -> str:
-        # Message.
-        text = str(exc) or type(exc).__name__
-        # Hide both keys.
-        for secret in (settings.openai_api_key, settings.github_token):
-            # Only configured secrets.
-            if secret:
-                # Mask it.
-                text = text.replace(secret, "***")
-        # Cleaned message.
-        return text
+        return cli.mask(settings, str(exc) or type(exc).__name__)
+
+    # Copy of JSON data with secrets hidden in every string.
+    def clean(value):
+        if isinstance(value, str):
+            return cli.mask(settings, value)
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items()}
+        return value
 
     # Folder of a run, after checking the id.
     def run_dir(run_id: str) -> Path:
@@ -196,16 +199,20 @@ def create_app(settings: Settings) -> FastAPI:
             try:
                 # Summary lines.
                 summary = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(summary, list) or not all(
+                        isinstance(s, dict) and {"alert", "final_status"} <= s.keys() for s in summary):
+                    raise ValueError("malformed summary")
+                # Repository, read from the first record.
+                first = path.parent / f"alert-{summary[0]['alert']}.json" if summary else None
+                # Empty when unknown.
+                repo = json.loads(first.read_text(encoding="utf-8"))["repo"] if first and first.exists() else ""
+                # Add it.
+                out.append({"run_id": path.parent.name, "repo": repo, "saved_at": path.stat().st_mtime,
+                            "alerts": clean(summary)})
             # Being written or broken.
-            except (OSError, ValueError):
+            except (OSError, ValueError, KeyError, TypeError):
                 # Ignore.
                 continue
-            # Repository, read from the first record.
-            first = path.parent / f"alert-{summary[0]['alert']}.json" if summary else None
-            # Empty when unknown.
-            repo = json.loads(first.read_text(encoding="utf-8"))["repo"] if first and first.exists() else ""
-            # Add it.
-            out.append({"run_id": path.parent.name, "repo": repo, "saved_at": path.stat().st_mtime, "alerts": summary})
         # Newest first.
         return sorted(out, key=lambda r: r["saved_at"], reverse=True)
 
@@ -300,7 +307,7 @@ def create_app(settings: Settings) -> FastAPI:
             # Build the pipeline (fails early on missing keys).
             try:
                 # Orchestrator.
-                orchestrator = cli.build_orchestrator(settings, client, body.sandbox)
+                orchestrator = cli.build_orchestrator(settings, client)
             # Missing configuration.
             except (GitHubError, LLMError) as exc:
                 # Tell the user.
@@ -353,7 +360,10 @@ def create_app(settings: Settings) -> FastAPI:
             # Not found.
             raise HTTPException(404, "run not found")
         # Alerts in the run.
-        numbers = live["alerts"] if live else [s["alert"] for s in json.loads(summary.read_text(encoding="utf-8"))]
+        try:
+            numbers = live["alerts"] if live else [s["alert"] for s in json.loads(summary.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(404, "run not found") from exc
         # Per-alert progress.
         rows = []
         # Each alert.
@@ -367,7 +377,9 @@ def create_app(settings: Settings) -> FastAPI:
                 # Parse.
                 try:
                     # Keep the event.
-                    events.append(json.loads(line))
+                    event = json.loads(line)
+                    if isinstance(event, dict):
+                        events.append(clean(event))
                 # Partial line.
                 except ValueError:
                     # Skip it.
@@ -400,15 +412,23 @@ def create_app(settings: Settings) -> FastAPI:
             # Not found.
             raise HTTPException(404, "result not found")
         # Load it.
-        data = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data.get("attempts"), list):
+                raise ValueError("no attempts")
+        except (OSError, ValueError, AttributeError) as exc:
+            raise HTTPException(404, "result not found") from exc
         # Rule id from the start event.
         trace = folder / f"alert-{number}.trace.jsonl"
         # First line, if any.
         first = trace.read_text(encoding="utf-8").splitlines()[:1] if trace.exists() else []
         # Attach it.
-        data["rule_id"] = json.loads(first[0]).get("rule_id", "") if first else ""
+        try:
+            data["rule_id"] = json.loads(first[0]).get("rule_id", "") if first else ""
+        except (ValueError, AttributeError):
+            data["rule_id"] = ""
         # Return the record.
-        return data
+        return clean(data)
 
     # The app.
     return app

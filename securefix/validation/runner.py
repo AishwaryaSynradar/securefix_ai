@@ -25,7 +25,7 @@ from securefix.schemas import (
 # Checks 6-8 (CodeQL rescan).
 from securefix.validation.codeql_verify import CodeQLVerifier
 # Check 1 (policy) and the diff parser.
-from securefix.validation.policy import check_policy, parse_unified_diff
+from securefix.validation.policy import DiffError, check_policy, parse_unified_diff, reconstruct
 # Checks 2-5 (apply, compile, Ruff, tests).
 from securefix.validation.sandbox import Sandbox
 
@@ -80,6 +80,28 @@ def _not_passing(checks: list[CheckResult]) -> bool:
 
 
 # Runs all validation checks for one fix proposal.
+# Read a file exactly as stored, keeping its line endings.
+def _read_exact(path: Path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+# Explain why the reconstructed change differs from the patched workspace, or return "".
+def reconstruction_mismatch(ctx: AlertContext, diff: str, workspace: Path) -> str:
+    try:
+        for snippet in reconstruct(ctx.code_context, diff):
+            # Same line splitting as ContextBuilder.
+            actual = _read_exact(workspace / snippet.path).splitlines()
+            expected = snippet.content.removesuffix("\n").split("\n")
+            got = actual[snippet.start_line - 1:snippet.end_line]
+            if got != expected:
+                line = next((i for i, (a, b) in enumerate(zip(expected, got, strict=False)) if a != b),
+                            min(len(expected), len(got)))
+                return f"reconstructed code differs from the patched {snippet.path} at line {snippet.start_line + line}"
+    except (DiffError, OSError, UnicodeDecodeError) as exc:
+        return f"could not verify reconstructed code: {exc}"
+    return ""
+
+
 class ValidationRunner:
     # Store dependencies and policy limits.
     def __init__(
@@ -139,7 +161,19 @@ class ValidationRunner:
             # Download worked.
             else:
                 # Run apply, compile, Ruff and tests.
-                checks.extend(self.sandbox.run_checks(workspace, proposal))
+                local = self.sandbox.run_checks(workspace, proposal)
+                # A removed definition overrides the earlier policy pass.
+                checks = [c for c in checks if c.name not in {r.name for r in local}] + local
+                if not _not_passing(checks):
+                    if not any(f.endswith(".py") for f in proposal.files_changed):
+                        # Python-only scope: do not push anything else.
+                        stop = "only Python changes can be validated"
+                    else:
+                        stop = reconstruction_mismatch(ctx, proposal.unified_diff, workspace)
+                    if stop:
+                        checks = [c for c in checks if c.name is not CheckName.SANDBOX_APPLY]
+                        checks.append(CheckResult(name=CheckName.SANDBOX_APPLY, status=CheckStatus.ERROR,
+                                                  details=stop))
 
         # Push only if everything local passed.
         if not _not_passing(checks):
@@ -151,7 +185,7 @@ class ValidationRunner:
             try:
                 # New content of each changed file, read from the patched workspace.
                 files = {
-                    c.path: (workspace / c.path).read_text(encoding="utf-8")
+                    c.path: _read_exact(workspace / c.path)
                     for c in parse_unified_diff(proposal.unified_diff)
                 }
                 # Create the commit and branch on GitHub (this triggers CodeQL).
@@ -161,13 +195,13 @@ class ValidationRunner:
                     f"SecureFix: fix {ctx.alert.rule_id} (alert #{ctx.alert.number}, attempt {proposal.attempt})",
                 )
             # Push or file read failed.
-            except (GitHubError, OSError) as exc:
+            except (GitHubError, OSError, UnicodeDecodeError) as exc:
                 # Infrastructure error recorded under the rescan check.
                 checks.append(CheckResult(name=CheckName.CODEQL_RESCAN, status=CheckStatus.ERROR,
                                           details=f"push to {branch} failed: {exc}",
                                           duration_s=round(time.monotonic() - t0, 2)))
                 # Nothing was pushed.
-                commit_sha = None
+                commit_sha, branch = None, None
 
         # Checks 6-8 only if the commit was pushed.
         if commit_sha:

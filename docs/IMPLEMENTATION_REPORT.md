@@ -2,6 +2,8 @@
 
 29 Dec 2026
 
+Sections 1 to 9 describe the `v1` work. For the later `v2` changes and results, see section 11.
+
 ## 1. Implemented functionality
 
 | Area | Status |
@@ -55,8 +57,8 @@ new fixes with earlier ones.
 - A new post-fix review returns `ACCEPTED`, `REJECTED` or `REQUIRES_HUMAN_REVIEW`.
 - The reviewer gets the original code, the applied diff and the validation report, but not the Fix
   Agent's claims.
-- Decisions need exact code quotes and references to checks that passed. Weak or unsupported decisions
-  become human review.
+- Decisions need exact code quotes and references to checks that passed. Decisions that miss the required
+  evidence become human review. Code checks that the evidence is present, not that the reasoning is sound.
 
 ## 5. Final JSON schemas
 
@@ -90,7 +92,7 @@ Old run records remain readable because the new fields are optional.
 | Malformed, truncated or invalid model output | One repair round that includes the rejected answer, then a safe fallback |
 | Model unreachable or refuses | `NEEDS_HUMAN_REVIEW` |
 | Missing context | `CANNOT_FIX` for the Fix Agent, human review for the post-fix review |
-| Hallucinated edits or evidence | Rejected by code-enforced checks |
+| Edits or quotes not found in the source | Rejected by code-enforced checks |
 | `CANNOT_FIX`, `FALSE_POSITIVE`, human review | Stop |
 | Validated and `ACCEPTED` | Draft PR; never merged |
 
@@ -106,7 +108,7 @@ The repository had no FastAPI backend or UI before this work, so both were added
 
 ## 9. Automated test results
 
-- `pytest -q`: 132 passed, with no API keys.
+- `v1` snapshot: `pytest -q`: 132 passed, with no API keys. Current results are in section 11.
 - `ruff check securefix tests`: all checks passed.
 - Dashboard checked in the browser against simulated services: search, severity filter, selection,
   live progress, retries, attempts, results with and without a PR, empty and error states.
@@ -115,14 +117,24 @@ The repository had no FastAPI backend or UI before this work, so both were added
 
 | Item | Status |
 |---|---|
-| Live draft PR on the target repository | BLOCKED BY EXTERNAL DEPENDENCY (GitHub token without write access) |
-| Docker sandbox mode | IMPLEMENTED BUT NOT TESTED |
-| New prompts with real OpenAI models | IMPLEMENTED BUT NOT TESTED |
-| Dashboard against the live repository | IMPLEMENTED BUT NOT TESTED |
+| Live draft PR on the target repository | DONE WITH `v1` (PR #4); `v2` NOT RUN LIVE |
+| Local sandbox plus GitHub verification (Docker removed) | TESTED OFFLINE ON WINDOWS; LINUX UNVERIFIED |
+| `v2` prompts with real OpenAI | EVALUATED ON PREPARED INPUTS (11 of 12 passed) |
+| Dashboard against the live repository with `v2` | IMPLEMENTED BUT NOT TESTED LIVE |
 | Sahil's approval of the new contracts, orchestrator node and API | PENDING |
-| Choosing between `gpt-4o-mini` and `gpt-4o` for fixes | PENDING |
+| Fix model | `gpt-4o` default for the demo |
 
 Known limits:
 - Edits must fall inside the code windows sent to the agent.
-- If code for an alert can't be fetched, the rest of that run stops.
+- The local sandbox runs with the user's permissions and can read files on disk.
 - A run started from the dashboard ends if the dashboard server is stopped.
+
+## 11. v2 update (29 Dec 2026)
+
+- Prompts `review-v2`, `fix-v2` and `fix-review-v2`.
+- `fix_review_result.schema.json` and `remediation_record.schema.json` gained optional `code_evidence[].source`
+  and `reasoning`.
+- Shared code reconstruction, stricter acceptance evidence, stronger validation and per-alert error isolation.
+- `pytest -q`: 199 passed. `ruff check .`: all checks passed.
+
+Details and evidence are in section K of [SECUREFIX_PENDING_WORK_AND_CLARIFICATIONS.md](SECUREFIX_PENDING_WORK_AND_CLARIFICATIONS.md).

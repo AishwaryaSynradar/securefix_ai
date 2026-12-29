@@ -14,7 +14,8 @@ from securefix.schemas import CheckName, CheckResult, CheckStatus, FinalStatus
 from securefix.validation.runner import ValidationRunner
 from securefix.validation.sandbox import LocalExecutor, Sandbox
 
-from conftest import EXAMPLES, OLD_SQL, ROOT, FakeLLM, edit, llm_fix_output, llm_review_output, llm_triage_output
+from conftest import (EXAMPLES, NEW_SQL, OLD_SQL, ROOT, FakeLLM, edit, llm_fix_output, llm_review_output,
+                      llm_triage_output)
 
 pytestmark = pytest.mark.skipif(
     not (importlib.util.find_spec("flask") and importlib.util.find_spec("yaml") and shutil.which("git")),
@@ -98,6 +99,20 @@ def test_e2e_retry_after_ineffective_fix(tmp_path, alert_context):
     assert retry_prompt["previous_attempts"][0]["failed_checks"][0]["name"] == "alert_resolved"
 
 
+def test_e2e_retry_after_review_rejection(tmp_path, alert_context):
+    first = edit(OLD_SQL, NEW_SQL.replace("(name,)", "[name]"), 18)
+    reject = llm_review_output(decision="REJECTED", summary="Needs a tuple.", reasoning=None,
+                               code_evidence=[{"path": "app/db.py", "code": "[name]", "reason": "Binding style."}],
+                               issues=["app/db.py: pass the parameter as a tuple (name,)"])
+    llm_fix = FakeLLM(llm_fix_output(edits=[first]), llm_fix_output())
+    orch, gh = build(tmp_path, FakeLLM(llm_triage_output(), reject, llm_review_output()), llm_fix)
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.PR_CREATED, record.status_reason
+    assert [a.review.decision.value for a in record.attempts] == ["REJECTED", "ACCEPTED"]
+    assert "tuple" in json.loads(llm_fix.calls[1]["user"])["previous_attempts"][0]["review_feedback"]
+    assert len(gh.prs) == 1
+
+
 def test_e2e_false_positive_makes_no_changes(tmp_path, alert_context):
     fp = llm_triage_output(verdict="FALSE_POSITIVE", false_positive_reason="strict allow-list at db.py:18",
                            remediation_guidance=None)
@@ -106,6 +121,34 @@ def test_e2e_false_positive_makes_no_changes(tmp_path, alert_context):
     record = orch.run(alert_context)
     assert record.final_status is FinalStatus.FALSE_POSITIVE
     assert llm_fix.calls == [] and gh.branches == {} and gh.prs == []
+
+
+def test_cli_saves_context_and_keeps_existing_record(tmp_path, alert_context, monkeypatch):
+    import dataclasses
+    from securefix.config import load_settings
+    settings = dataclasses.replace(load_settings(), runs_dir=tmp_path)
+    builder = type("B", (), {"build": lambda self, *a: alert_context})
+    monkeypatch.setattr(cli, "ContextBuilder", lambda c: builder())
+
+    class Boom:
+        def run(self, ctx):
+            raise RuntimeError("x")
+
+    out = cli.run_alerts(settings, None, Boom(), "o/r", [{"number": 1}], "r1")
+    assert (out / "context-1.json").exists() and "Unexpected error: x" in (out / "alert-1.json").read_text()
+    (out / "alert-1.json").write_text((out / "alert-1.json").read_text().replace("Unexpected error: x", "kept"))
+    cli.run_alerts(settings, None, Boom(), "o/r", [{"number": 1}], "r1")
+    assert "kept" in (out / "alert-1.json").read_text()
+
+
+def test_cli_ui_reports_busy_port(capsys):
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert cli.main(["ui", "--port", str(port)]) == 2
+    assert f"--port {port + 1}" in capsys.readouterr().err
 
 
 def test_cli_triage_command(monkeypatch, capsys):
