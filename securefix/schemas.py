@@ -358,17 +358,6 @@ class CodeEvidence(Contract):
     path: str  # file the quote comes from
     code: str  # exact code from the context or the diff
     reason: str  # what this code proves
-    source: Literal["original", "modified", "diff"] | None = None  # where the quote was found (set by code)
-
-
-# Explanations required before a fix is accepted.
-class ReviewReasoning(Contract):
-    vulnerability: str = ""  # the underlying weakness
-    root_cause_correction: str = ""  # how the root cause was removed
-    code_change: str = ""  # what the diff actually changes
-    alternative_attack_paths: str = ""  # other ways to reach the weakness and why they fail
-    functionality_preservation: str = ""  # why valid behaviour is kept
-    validation_summary: str = ""  # what the checks show and do not show
 
 
 # Output of the post-fix review.
@@ -381,7 +370,6 @@ class FixReviewResult(Contract):
     code_evidence: list[CodeEvidence] = Field(default_factory=list)  # quoted code
     validation_evidence: list[CheckName] = Field(default_factory=list)  # checks relied on
     issues: list[str] = Field(default_factory=list)  # problems found; feedback for a retry
-    reasoning: ReviewReasoning | None = None  # None in older records
     prompt_version: str = ""  # prompt version used (set by code)
     model: str = ""  # model used (set by code)
 

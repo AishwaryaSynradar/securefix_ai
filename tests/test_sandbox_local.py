@@ -74,10 +74,10 @@ def test_fix_adding_ruff_violation(workspace, fix_proposal):
 
 def test_unavailable_executor_is_error(workspace, fix_proposal):
     class Down(LocalExecutor):
-        name = "down"
+        name = "docker"
 
         def available(self):
-            return False, "git executable not found"
+            return False, "docker executable not found"
 
     proposal = fix_proposal
     checks = Sandbox(Down()).run_checks(workspace, proposal)

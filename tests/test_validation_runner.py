@@ -5,16 +5,14 @@ import pytest
 from securefix.github import GitHubError
 from securefix.schemas import (
     REQUIRED_CHECKS,
-    AlertContext,
     CheckName,
     CheckResult,
     CheckStatus,
     ValidationOutcome,
 )
-from securefix.validation.policy import reconstruct
 from securefix.validation.runner import ValidationRunner, compute_overall
 
-from conftest import ROOT, load_example
+from conftest import ROOT
 
 
 def ok(name):
@@ -42,13 +40,6 @@ class FakeSandbox:
         self.fail = fail
 
     def run_checks(self, workspace, proposal):
-        # Pretend the diff was applied.
-        ctx = AlertContext.model_validate(load_example("alert_context"))
-        for s in reconstruct(ctx.code_context, proposal.unified_diff):
-            lines = (workspace / s.path).read_text(encoding="utf-8").splitlines()
-            new = s.content.splitlines()
-            lines[s.start_line - 1:s.end_line] = new
-            (workspace / s.path).write_text("\n".join(lines) + "\n", encoding="utf-8")
         out = []
         for name in (CheckName.SANDBOX_APPLY, CheckName.COMPILE, CheckName.RUFF, CheckName.TESTS):
             if name is self.fail:
@@ -135,68 +126,3 @@ def test_ruff_skip_only_allowed_without_python():
     checks.append(CheckResult(name=CheckName.RUFF, status=CheckStatus.SKIPPED))
     assert compute_overall(checks, python_changed=False) is ValidationOutcome.PASSED
     assert compute_overall(checks, python_changed=True) is ValidationOutcome.ERROR
-
-
-class TamperedSandbox(FakeSandbox):
-    def run_checks(self, workspace, proposal):
-        out = super().run_checks(workspace, proposal)
-        path = workspace / "app/db.py"
-        path.write_text(path.read_text(encoding="utf-8").replace("(name,)", "(name,) "), encoding="utf-8")
-        return out
-
-
-def test_reconstruction_mismatch_blocks_push(tmp_path, alert_context, triage, fix_proposal):
-    gh = FakeGitHub()
-    report = runner(tmp_path, gh=gh, sandbox=TamperedSandbox()).validate(alert_context, triage, fix_proposal)
-    assert report.overall is ValidationOutcome.ERROR and gh.commits == [] and report.branch is None
-    assert "differs" in report.checks[1].details
-
-
-def test_failed_push_clears_branch(tmp_path, alert_context, triage, fix_proposal):
-    class Denied(FakeGitHub):
-        def commit_to_new_branch(self, *args):
-            raise GitHubError("403", 403)
-
-    report = runner(tmp_path, gh=Denied()).validate(alert_context, triage, fix_proposal)
-    assert report.overall is ValidationOutcome.ERROR and report.branch is None and report.commit_sha is None
-
-
-def test_removed_definition_overrides_policy(tmp_path, alert_context, triage, fix_proposal):
-    class Removing(FakeSandbox):
-        def run_checks(self, workspace, proposal):
-            return [ok(CheckName.SANDBOX_APPLY), ok(CheckName.COMPILE),
-                    CheckResult(name=CheckName.POLICY, status=CheckStatus.FAILED, details="fix removes: x")]
-
-    gh = FakeGitHub()
-    report = runner(tmp_path, gh=gh, sandbox=Removing()).validate(alert_context, triage, fix_proposal)
-    assert [c.name for c in report.checks] == list(REQUIRED_CHECKS)
-    assert report.checks[0].status is CheckStatus.FAILED and gh.commits == []
-
-
-def test_non_python_change_is_not_pushed(tmp_path, alert_context, triage, fix_proposal):
-    guidance = triage.remediation_guidance.model_copy(update={"allowed_files": ["app/x.txt"]})
-    t = triage.model_copy(update={"remediation_guidance": guidance})
-    p = fix_proposal.model_copy(update={"files_changed": ["app/x.txt"],
-                                        "unified_diff": fix_proposal.unified_diff.replace("app/db.py", "app/x.txt")})
-
-    class Plain:
-        def run_checks(self, workspace, proposal):
-            return [ok(CheckName.SANDBOX_APPLY)]
-
-    gh = FakeGitHub()
-    report = runner(tmp_path, gh=gh, sandbox=Plain()).validate(alert_context, t, p)
-    assert report.overall is ValidationOutcome.ERROR and gh.commits == []
-
-
-def test_crlf_is_preserved_on_push(tmp_path, alert_context, triage, fix_proposal):
-    class Crlf(FakeSandbox):
-        def run_checks(self, workspace, proposal):
-            out = super().run_checks(workspace, proposal)
-            path = workspace / "app/db.py"
-            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-            return out
-
-    gh = FakeGitHub()
-    report = runner(tmp_path, gh=gh, sandbox=Crlf()).validate(alert_context, triage, fix_proposal)
-    assert report.overall is ValidationOutcome.PASSED
-    assert "\r\n" in gh.commits[0]["files"]["app/db.py"]

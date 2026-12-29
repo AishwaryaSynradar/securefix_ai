@@ -121,10 +121,6 @@ const STATUS = { NOT_STARTED: "Not started", RUNNING: "Running", PR_CREATED: "PR
   FALSE_POSITIVE: "False positive", NEEDS_HUMAN_REVIEW: "Needs human review", FAILED: "Failed" };
 // Readable names for pipeline step states.
 const STEP = { waiting: "Waiting", running: "In progress", done: "Done", failed: "Failed", skipped: "Skipped" };
-// Readable names for step outcomes.
-const RESULT = { REAL_ISSUE: "Real vulnerability", FALSE_POSITIVE: "False alarm", NEEDS_HUMAN_REVIEW: "Needs a person to decide",
-  FIX_PROPOSED: "Change written", CANNOT_FIX: "No safe fix found", PASSED: "All checks passed", FAILED: "A check failed",
-  ERROR: "A check couldn't run", ACCEPTED: "Accepted", REJECTED: "Rejected", REQUIRES_HUMAN_REVIEW: "Needs a person to decide" };
 // Title and trust reason for each validation check.
 const CHECKS = {
   policy: ["Change policy", "The change only touches the allowed files, stays small and hides nothing from scanners."],
@@ -138,52 +134,8 @@ const CHECKS = {
 };
 // Where every screen is drawn.
 const main = document.getElementById("main");
-// What each failed check means for the reader.
-const PROBLEMS = {
-  policy: "The proposed change broke a safety rule.",
-  sandbox_apply: "The proposed change didn't fit the source code.",
-  compile: "The edited code isn't valid Python.",
-  ruff: "The edit introduced new lint problems.",
-  tests: "Some tests that worked before no longer work.",
-  codeql_rescan: "CodeQL couldn't verify the fix.",
-  alert_resolved: "CodeQL still finds the original vulnerability.",
-  no_new_alerts: "The fix introduced another security alert.",
-};
-// Internal messages translated into plain language. The first match wins.
-const PLAIN = [
-  [/(POST|PUT|PATCH) \S+ -> 403|push to .* failed: .*-> 403|PR creation failed: .*-> 403/, "GitHub rejected a write request, so SecureFix couldn't save the change there."],
-  [/-> 401/, "GitHub didn't accept the configured credentials. Check the GitHub token."],
-  [/-> 404/, "GitHub couldn't find what was requested, or the token can't see it."],
-  [/GITHUB_TOKEN is not set/, "No GitHub token is set up. Add GITHUB_TOKEN to the .env file."],
-  [/OPENAI_API_KEY is not set/, "No OpenAI key is set up. Add OPENAI_API_KEY to the .env file."],
-  [/(GET|POST) \S+ failed:/, "SecureFix couldn't connect to GitHub."],
-  [/OpenAI call failed/, "SecureFix couldn't get an answer from the OpenAI model."],
-  [/model refused/, "The AI model declined to answer."],
-  [/schema validation twice/, "The AI model returned an unusable answer twice."],
-  [/push to .* failed/, "SecureFix couldn't upload the fix to GitHub."],
-  [/PR creation failed/, "The fix was verified, but GitHub didn't create the pull request."],
-  [/could not download/, "SecureFix couldn't download the repository from GitHub."],
-  [/reconstructed code/, "SecureFix couldn't confirm that the applied change matches the proposed one, so nothing was uploaded."],
-  [/only Python changes/, "SecureFix only fixes Python files."],
-  [/no regression tests/, "The repository has no tests, so SecureFix can't tell whether behaviour broke."],
-  [/sandbox timeout/, "A check took too long and was stopped."],
-  [/sandbox unavailable/, "The tools needed to test the fix aren't available on this computer."],
-  [/ruff failed to run/, "The lint tool couldn't run."],
-  [/no CodeQL analysis for/, "CodeQL didn't produce results for the fix in time."],
-  [/insufficient context/, "There wasn't enough source code available to assess this."],
-  [/GitHub API error/, "GitHub returned an error while checking the CodeQL results."],
-  [/fix removes:/, "The fix removed a function or route."],
-  [/Failed to fetch|NetworkError/, "The dashboard can't reach the SecureFix server. Check that it is still running."],
-  [/^run not found|^result not found/, "This result couldn't be found."],
-  [/^Request failed/, "Something went wrong with that request."],
-  [/^cross-site request refused/, "The request was refused for security reasons. Reload the page and try again."],
-];
-// Headings for the reviewer's reasoning and labels for quote origins.
-const REASONS = { vulnerability: "Vulnerability", code_change: "What changed", root_cause_correction: "How the cause was fixed",
-  alternative_attack_paths: "Other ways to attack", functionality_preservation: "Effect on behaviour", validation_summary: "What the checks show" };
-const SOURCES = { original: "From the original code", modified: "From the fixed code", diff: "From the change itself" };
-// Shared page state.
-let config = { repo: "", max_attempts: 3 }, timer = null;
+// Shared page state. The sandbox choice is remembered by the browser.
+let config = { repo: "", max_attempts: 3 }, timer = null, sandbox = localStorage.getItem("sandbox") || "docker";
 
 // Create a page element. Text is inserted as plain text, never as HTML.
 function h(tag, props = {}, ...kids) {
@@ -210,18 +162,8 @@ async function api(path, body) {
 const tag = (kind, text) => h("span", { class: `tag ${kind || ""}` }, text || kind || "none");
 // Label for an alert status.
 const status = s => tag(s, STATUS[s] || s);
-// Plain wording for an internal message, or null when none is known.
-const plain = msg => (PLAIN.find(([re]) => re.test(msg || "")) || [])[1] || null;
-// Collapsed raw output for anyone who wants it.
-const tech = raw => raw ? h("details", {}, h("summary", {}, "Technical details"), h("pre", { class: "out" }, raw)) : null;
-// Readable names for check ids listed in a message.
-const checkNames = msg => Object.keys(CHECKS).filter(k => msg.includes(`'${k}'`)).map(k => CHECKS[k][0]).join(", ");
-// Remove the internal downgrade note and restate it simply.
-const tidy = msg => (msg || "").replace(/\s*\[SecureFix: downgraded from ([A-Z_]+): ([\s\S]*)\]$/, (_, d, why) =>
-  ` SecureFix sent this for human review instead of accepting the AI's "${words(d).toLowerCase()}" answer` +
-  (/confidence/.test(why) ? ", because its confidence was too low." : ", because it wasn't backed by enough evidence."));
 // Red error message.
-const errorBox = msg => { const p = plain(msg); return h("div", { class: "notice error", role: "alert" }, p || msg, p ? tech(msg) : null); };
+const errorBox = msg => h("div", { class: "notice error", role: "alert" }, msg);
 // Turn a value like FIX_PROPOSED into 'Fix proposed'.
 const words = s => (s || "").replaceAll("_", " ").toLowerCase().replace(/^./, c => c.toUpperCase());
 
@@ -261,8 +203,12 @@ async function home() {
   // Severity filter.
   const sev = h("select", { "aria-label": "Severity" }, h("option", { value: "" }, "All severities"),
     ["critical", "high", "medium", "low"].map(s => h("option", { value: s }, words(s))));
-  // Where fixes are tested.
-  const warn = h("div", { class: "notice" }, "Fixes are tested on this computer with your user permissions before GitHub verifies them. Use only repositories you trust.");
+  // Sandbox choice.
+  const box = h("select", { "aria-label": "Sandbox", onchange: e => { sandbox = e.target.value; localStorage.setItem("sandbox", sandbox); warn.hidden = sandbox !== "local"; } },
+    h("option", { value: "docker" }, "Docker sandbox"), h("option", { value: "local" }, "Local sandbox"));
+  box.value = sandbox;
+  // Warning shown only for the local sandbox.
+  const warn = h("div", { class: "notice", hidden: sandbox !== "local" }, "The local sandbox runs the repository's code on this computer. Use it only for repositories you trust.");
   // Button that starts a run.
   const go = h("button", { class: "primary", onclick: start });
   // Space for start errors.
@@ -306,7 +252,7 @@ async function home() {
   // Start a run for the selected alerts and open its progress.
   async function start() {
     go.disabled = true; err.replaceChildren();
-    try { const r = await api("/api/runs", { alerts: [...selected] }); location.hash = `#/run/${r.run_id}`; }
+    try { const r = await api("/api/runs", { alerts: [...selected], sandbox: box.value }); location.hash = `#/run/${r.run_id}`; }
     catch (e) { err.replaceChildren(errorBox(e.message)); sync(); }
   }
   // Select or clear every alert currently shown.
@@ -314,7 +260,7 @@ async function home() {
   // Redraw when a filter changes.
   search.oninput = draw; sev.onchange = draw;
   // Put the toolbar and table on the page.
-  list.replaceChildren(h("div", { class: "tools" }, search, sev, go), warn, err,
+  list.replaceChildren(h("div", { class: "tools" }, search, sev, box, go), warn, err,
     h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "check" }, all),
       ["Alert", "Issue", "Severity", "CWE", "Location", "Status"].map(t => h("th", {}, t)))), body)));
   draw();
@@ -338,7 +284,7 @@ async function run(id) {
     const finished = r.alerts.filter(a => a.final_status).length;
     head.replaceChildren(h("p", { class: "muted" }, r.state === "running"
       ? `${finished} of ${r.alerts.length} finished. You can leave this page; the run continues.`
-      : `${finished} of ${r.alerts.length} finished.`), r.error ? h("div", { class: "notice error", role: "alert" }, `The run stopped. ${plain(r.error) || "An unexpected problem occurred."}`, tech(r.error)) : "");
+      : `${finished} of ${r.alerts.length} finished.`), r.error ? errorBox(`The run stopped: ${r.error}`) : "");
     // One numbered pipeline per alert.
     lane.replaceChildren(...r.alerts.map(a => h("section", { class: "pipeline" },
       h("div", { class: "phead" }, h("strong", {}, `Alert #${a.alert}`),
@@ -346,8 +292,7 @@ async function run(id) {
       h("span", { class: "sub" }, a.attempt ? `Attempt ${a.attempt} of ${config.max_attempts}` : "No fix attempted yet"),
       h("ol", { class: "steps" }, a.steps.map((s, i) => h("li", { class: s.state },
         h("span", { class: "num" }, String(i + 1)),
-        h("div", {}, h("div", {}, s.title), h("span", { class: "sub" }, s.note), s.detail ? h("span", { class: "sub" }, s.detail.includes(" ") ? plain(s.detail) || "This step stopped unexpectedly."
-          : `Result: ${RESULT[s.detail] || words(s.detail)}`) : null),
+        h("div", {}, h("div", {}, s.title), h("span", { class: "sub" }, s.note), s.detail ? h("span", { class: "sub" }, `Result: ${s.detail.includes(" ") ? s.detail : words(s.detail)}`) : null),
         h("span", { class: "sstate" }, STEP[s.state])))),
       a.final_status ? h("p", { style: "margin:10px 0 0" }, h("a", { href: `#/run/${id}/${a.alert}` }, "Open result")) : null)));
     // Check again in 1.5 seconds.
@@ -388,10 +333,7 @@ const pane = (kind, title, rows) => h("div", { class: `side ${kind}` }, h("h3", 
 function attemptView(at) {
   const fx = at.fix_proposal, v = at.validation_report, rv = at.review;
   // The Fix Agent proposed nothing.
-  if (fx.status === "CANNOT_FIX") {
-    const p = plain(fx.cannot_fix_reason);
-    return h("div", { class: "notice" }, `No change was proposed. ${p || fx.cannot_fix_reason}`, p ? tech(fx.cannot_fix_reason) : null);
-  }
+  if (fx.status === "CANNOT_FIX") return h("div", { class: "notice" }, `No change was proposed: ${fx.cannot_fix_reason}`);
   const files = sides(fx.unified_diff);
   // Code comparison, reasoning, checks and review.
   return h("div", {},
@@ -406,41 +348,22 @@ function attemptView(at) {
     v ? h("ul", { class: "checks" }, v.checks.map(c => {
       // Readable check name and why it matters.
       const [name, why] = CHECKS[c.name] || [c.name, ""];
-      const tests = c.name === "tests" && /^(\d+) passed, (\d+) failed/.exec(c.details || "");
-      const said = c.status === "PASSED" ? why + (tests ? ` ${tests[1]} passed, ${tests[2]} failed.` : "") :
-        c.status === "SKIPPED" ? "Not run because an earlier check didn't pass." :
-        c.status === "ERROR" ? plain(c.details) || "This check couldn't run, so the fix can't be trusted yet." :
-        plain(c.details) || PROBLEMS[c.name] || "This check found a problem with the fix.";
+      const [first, ...rest] = (c.details || "").split("\n");
       return h("li", {}, h("div", {}, tag(c.status, words(c.status))), h("div", {},
-        h("strong", {}, name), h("div", {}, said), tech(c.details)));
+        h("strong", {}, name), h("div", {}, c.status === "PASSED" ? why : c.status === "SKIPPED" ? "Not run." :
+          c.status === "ERROR" ? "This check couldn't run, so the fix can't be trusted yet." : "This check found a problem with the fix."),
+        first ? h("span", { class: "code" }, first) : null,
+        rest.length ? h("details", {}, h("summary", {}, "Show full output"), h("pre", { class: "out" }, rest.join("\n"))) : null));
     })) : h("p", { class: "muted" }, "This change was not checked."),
     h("h2", {}, "Independent review"),
     rv ? h("div", { class: "review" }, h("div", { class: "verdict", style: "margin-top:0" }, tag(rv.decision,
         { ACCEPTED: "Accepted", REJECTED: "Rejected", REQUIRES_HUMAN_REVIEW: "Requires human review" }[rv.decision]),
         h("span", { class: "muted" }, `${Math.round(rv.confidence * 100)}% confidence`)),
-      h("p", { style: "margin-top:10px" }, rv.confidence === 0 ? plain(rv.summary) || tidy(rv.summary) : tidy(rv.summary)),
+      h("p", { style: "margin-top:10px" }, rv.summary),
       rv.issues.length ? h("ul", {}, rv.issues.map(i => h("li", {}, i))) : null,
-      rv.reasoning ? Object.entries(REASONS).filter(([k]) => rv.reasoning[k]).map(([k, title]) =>
-        h("p", {}, h("strong", {}, `${title}: `), rv.reasoning[k])) : null,
-      rv.code_evidence.map(e => h("blockquote", {}, h("span", { class: "code" }, e.code),
-        h("span", { class: "sub" }, `${SOURCES[e.source] ? `${SOURCES[e.source]} in ` : ""}${e.path}: ${e.reason}`))),
+      rv.code_evidence.map(e => h("blockquote", {}, h("span", { class: "code" }, e.code), h("span", { class: "sub" }, `${e.path}: ${e.reason}`))),
       rv.validation_evidence.length ? h("span", { class: "sub" }, "Relied on: " + rv.validation_evidence.map(c => (CHECKS[c] || [c])[0]).join(", ")) : null)
       : h("p", { class: "muted" }, "Not reviewed. The review only runs once every check passes."));
-}
-
-// Why an alert ended without a pull request.
-function outcome(r) {
-  const why = r.status_reason || "", last = r.attempts.at(-1), names = checkNames(why);
-  const broken = last?.validation_report?.checks.find(c => c.status === "ERROR" || c.status === "FAILED");
-  let said = why;
-  if (why.startsWith("Validation infrastructure error")) said = `${names || "A check"} couldn't run, so a person needs to look at this. ${broken && plain(broken.details) || ""}`;
-  else if (why.startsWith("Validation failed")) said = `None of the ${r.attempts.length} attempts passed every check. The last one failed at: ${names}.`;
-  else if (why.startsWith("Fix Agent returned CANNOT_FIX")) said = "The Fix Agent couldn't find a safe fix.";
-  else if (why.startsWith("Unexpected error")) said = `An unexpected problem stopped this alert. ${plain(why) || ""}`;
-  else if (/^(Review Agent error|Fix Agent error|Post-fix review error)/.test(why)) said = `${plain(why) || "The AI model couldn't be used."} A person needs to look at this.`;
-  else if (why.startsWith("PR blocked")) said = "No pull request was opened because the fix wasn't both verified and accepted.";
-  else said = plain(why) || tidy(why);
-  return h("div", { class: "notice" }, said.trim(), said !== why ? tech(why) : null);
 }
 
 // Screen 3: result of one alert.
@@ -464,8 +387,8 @@ async function result(id, n) {
     h("a", { href: `#/run/${id}` }, "Back to run"), h("h1", { style: "margin-top:10px" }, `Alert #${r.alert_number}`),
     r.rule_id ? h("span", { class: "sub code" }, r.rule_id) : "",
     h("div", { class: "verdict" }, status(r.final_status), prOk ? h("a", { class: "primary", href: r.pr.url, target: "_blank", rel: "noopener noreferrer" }, `Open draft PR #${r.pr.number}`) : null),
-    prOk ? h("p", { class: "muted" }, "Review the pull request on GitHub. SecureFix never merges changes.") : outcome(r),
-    ...(t ? [h("h2", {}, t.verdict === "REAL_ISSUE" ? "What was wrong" : "What the Review Agent found"), h("p", {}, plain(t.vulnerability_summary) || tidy(t.vulnerability_summary)),
+    prOk ? h("p", { class: "muted" }, "Review the pull request on GitHub. SecureFix never merges changes.") : h("div", { class: "notice" }, r.status_reason),
+    ...(t ? [h("h2", {}, t.verdict === "REAL_ISSUE" ? "What was wrong" : "What the Review Agent found"), h("p", {}, t.vulnerability_summary),
       t.exploit_scenario ? h("p", {}, h("strong", {}, "How it could be abused: "), t.exploit_scenario) : "",
       t.source || t.sink ? h("p", { class: "muted" }, `Untrusted input enters at ${t.source || "an unknown place"} and is used at ${t.sink || "an unknown place"}.`) : "",
       t.evidence.length ? h("details", {}, h("summary", {}, "Show the lines behind this finding"),

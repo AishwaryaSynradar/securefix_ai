@@ -32,7 +32,7 @@ class LLMClient(Protocol):
 # Real LLM client backed by the OpenAI API.
 class OpenAIJSONClient:
     # Create the client; fails fast if no API key is configured.
-    def __init__(self, api_key: str, timeout_s: float = 90.0, max_retries: int = 3, max_tokens: int | None = None):
+    def __init__(self, api_key: str, timeout_s: float = 90.0, max_retries: int = 3):
         # Without a key every call would fail, so stop early with a clear message.
         if not api_key:
             # Report the missing key.
@@ -42,16 +42,12 @@ class OpenAIJSONClient:
 
         # The SDK retries timeouts, 429 and 5xx with exponential backoff.
         self._client = OpenAI(api_key=api_key, timeout=timeout_s, max_retries=max_retries)
-        # Optional output cap (used by evaluation) and the usage of the latest call.
-        self.max_tokens, self.last_usage = max_tokens, None
 
     # Call the chat completion API and return the JSON object it produced.
     def complete_json(self, system: str, user: str, model: str) -> dict:
         # Needed for the OpenAI exception base class.
         import openai
 
-        cap = getattr(self, "max_tokens", None)
-        self.last_usage = None
         # Network and API errors are converted to LLMError below.
         try:
             # One chat completion request.
@@ -64,15 +60,11 @@ class OpenAIJSONClient:
                 response_format={"type": "json_object"},
                 # System prompt (agent instructions) and user message (the JSON input).
                 messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                **({"max_tokens": cap} if cap else {}),
             )
         # Any OpenAI SDK error after its own retries.
         except openai.OpenAIError as exc:
             # Wrap it so callers only need to handle LLMError.
             raise LLMError(f"OpenAI call failed: {exc}") from exc
-        usage = getattr(resp, "usage", None)
-        if usage is not None:
-            self.last_usage = {"input_tokens": usage.prompt_tokens, "output_tokens": usage.completion_tokens}
         # No answer at all.
         if not resp.choices:
             # Unusable output.
@@ -120,7 +112,5 @@ def load_prompt(name: str) -> tuple[str, str]:
     text = resources.files("securefix.prompts").joinpath(f"{name}.md").read_text(encoding="utf-8")
     # Look for the version marker.
     match = _VERSION_RE.search(text)
-    # Every result must be traceable to a prompt version.
-    if not match:
-        raise LLMError(f"prompt {name}.md has no prompt_version marker")
-    return text, match.group(1)
+    # Return the text and the version ("unversioned" if the marker is missing).
+    return text, match.group(1) if match else "unversioned"

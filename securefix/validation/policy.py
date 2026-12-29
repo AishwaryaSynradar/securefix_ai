@@ -3,8 +3,6 @@
 # Allow modern type hints on older Python versions.
 from __future__ import annotations
 
-# Parse Python source.
-import ast
 # Regular expressions for diff parsing and rule matching.
 import re
 # Measure how long the check takes.
@@ -13,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 
 # Contracts used for input and output.
-from securefix.schemas import CheckName, CheckResult, CheckStatus, CodeSnippet, FixProposal
+from securefix.schemas import CheckName, CheckResult, CheckStatus, FixProposal
 
 # Matches a hunk header like "@@ -17,4 +17,4 @@" (line counts are optional and default to 1).
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -234,161 +232,6 @@ def normalize_diff(diff: str) -> str:
 
 
 # Check a proposed fix against the policy rules; returns one CheckResult.
-_ROUTES = {"route", "get", "post", "put", "patch", "delete", "head", "options", "api_route", "websocket",
-           "add_url_rule", "api_view"}
-
-
-# Qualified names of functions, classes and routes in a Python module.
-def _definitions(source: bytes) -> set[str]:
-    found: set[str] = set()
-
-    # Where a decorator or call names a route.
-    def route(call: ast.Call) -> str | None:
-        func = call.func
-        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-        if name not in _ROUTES:
-            return None
-        arg = call.args[0] if call.args else next((k.value for k in call.keywords if k.arg in ("rule", "path")), None)
-        target = arg.value if isinstance(arg, ast.Constant) else ast.unparse(arg) if arg is not None else ""
-        return f"route {target}".strip()
-
-    def walk(node: ast.AST, scope: str) -> None:
-        for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                kind = "class" if isinstance(child, ast.ClassDef) else "function"
-                qualified = scope + child.name
-                found.add(f"{kind} {qualified}")
-                for deco in child.decorator_list:
-                    if isinstance(deco, ast.Call) and (r := route(deco)):
-                        found.add(r)
-                walk(child, qualified + ".")
-                continue
-            if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) \
-                    and child.func.attr == "add_url_rule":
-                found.add(route(child))
-            walk(child, scope)
-
-    walk(ast.parse(source), "")
-    return found
-
-
-# Definitions present before the fix and missing after it.
-def removed_definitions(before: bytes, after: bytes) -> list[str]:
-    try:
-        old = _definitions(before)
-    # Nothing reliable to compare with.
-    except (SyntaxError, ValueError):
-        return []
-    return sorted(old - _definitions(after))
-
-
-# Split a diff into {path: [(old_start, body_lines)]}.
-def _hunks(diff: str) -> dict[str, list[tuple[int, list[str]]]]:
-    out: dict[str, list[tuple[int, list[str]]]] = {}
-    lines = diff.split("\n")
-    i, current = 0, None
-    while i < len(lines):
-        line = lines[i]
-        if line.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ "):
-            old, new = _strip(line[4:]), _strip(lines[i + 1][4:])
-            current = out.setdefault(old if new == "/dev/null" else new, [])
-            i += 2
-            continue
-        match = _HUNK.match(line)
-        if match and current is not None:
-            old_left, new_left = int(match.group(2) or 1), int(match.group(4) or 1)
-            # A zero-length old range names the line before the insertion.
-            start = int(match.group(1)) + (old_left == 0)
-            body = []
-            i += 1
-            while (old_left > 0 or new_left > 0) and i < len(lines):
-                row = lines[i] or " "
-                i += 1
-                if row.startswith("\\"):
-                    continue
-                tag = row[0]
-                if tag not in " +-":
-                    raise DiffError(f"unexpected line in hunk: {row!r}")
-                old_left -= tag in " -"
-                new_left -= tag in " +"
-                body.append(row)
-            current.append((start, body))
-            continue
-        i += 1
-    return out
-
-
-# Each hunk's text per file, without diff markers.
-def diff_text(diff: str) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
-    for path, hunks in _hunks(diff).items():
-        for _, body in hunks:
-            out.setdefault(path, []).extend("\n".join(r[1:] for r in body if r[0] in side) for side in (" -", " +"))
-    return out
-
-
-# Give diff bodies CRLF endings for files stored with CRLF.
-def with_crlf(diff: str, crlf_paths: set[str]) -> str:
-    if not crlf_paths:
-        return diff
-    lines = diff.split("\n")
-    i, path, left = 0, "", 0
-    while i < len(lines):
-        line = lines[i]
-        if left > 0:
-            if not line.startswith("\\"):
-                left -= (line[:1] in ("", " ")) * 2 or 1
-                if path in crlf_paths:
-                    lines[i] = (line or " ") + "\r"
-        elif line.startswith("+++ "):
-            path = _strip(line[4:])
-        elif match := _HUNK.match(line):
-            # Context lines use up both sides.
-            left = int(match.group(2) or 1) + int(match.group(4) or 1)
-        i += 1
-    return "\n".join(lines)
-
-
-# Apply the diff to the original code windows and return the modified windows.
-def reconstruct(snippets: list[CodeSnippet], diff: str) -> list[CodeSnippet]:
-    parse_unified_diff(diff)
-    out: list[CodeSnippet] = []
-    for path, hunks in _hunks(diff).items():
-        windows = sorted((s for s in snippets if s.path == path), key=lambda s: s.start_line)
-        used, offset = 0, 0
-        for window in windows:
-            source = window.content.removesuffix("\n").split("\n")
-            result: list[str] = []
-            cursor = 0
-            for start, body in hunks:
-                inserts_after_end = start == window.end_line + 1 and all(r[0] == "+" for r in body)
-                if not (window.start_line <= start <= window.end_line or inserts_after_end):
-                    continue
-                begin = start - window.start_line
-                if begin < cursor:
-                    raise DiffError(f"overlapping hunks in {path}")
-                result += source[cursor:begin]
-                cursor = begin
-                for row in body:
-                    tag, text = row[0], row[1:]
-                    if tag in " -":
-                        if cursor >= len(source) or source[cursor] != text:
-                            raise DiffError(f"diff does not match {path} line {window.start_line + cursor}")
-                        cursor += 1
-                    if tag in " +":
-                        result.append(text)
-                used += 1
-            result += source[cursor:]
-            first = window.start_line + offset
-            offset += len(result) - len(source)
-            if result:
-                out.append(CodeSnippet(path=path, start_line=first, end_line=first + len(result) - 1,
-                                       content="\n".join(result) + "\n"))
-        if used != len(hunks):
-            raise DiffError(f"diff for {path} falls outside the available code")
-    return out
-
-
 def check_policy(
     proposal: FixProposal,  # the Fix Agent's proposal
     allowed_files: list[str],  # files the Review Agent allowed

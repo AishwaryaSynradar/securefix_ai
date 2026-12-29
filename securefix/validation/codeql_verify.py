@@ -160,11 +160,7 @@ class CodeQLVerifier:
             # Security severity string, e.g. "high".
             level = (alert.get("rule") or {}).get("security_severity_level")
             # Convert to the enum (None if the rule has no security severity).
-            try:
-                severity = SecuritySeverity(level) if level else None
-            except ValueError:
-                return _result(CheckName.NO_NEW_ALERTS, CheckStatus.ERROR,
-                               f"unknown severity {level!r} on alert #{alert['number']}", t0), []
+            severity = SecuritySeverity(level) if level else None
             # Low or unknown severity does not fail the check.
             if severity not in MEDIUM_OR_HIGHER:
                 # Skip it.

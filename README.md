@@ -6,16 +6,13 @@ SecureFix reads open CodeQL alerts from a GitHub repository and, for each alert:
 
 1. **Review Agent (AI, pre-fix triage)** decides `REAL_ISSUE`, `FALSE_POSITIVE` or `NEEDS_HUMAN_REVIEW`,
    explains the vulnerability and gives remediation guidance.
-2. **Fix Agent (AI)** proposes minimal edits for confirmed issues, which SecureFix turns into a unified diff,
-   or returns `CANNOT_FIX`.
+2. **Fix Agent (AI)** writes a minimal unified diff for confirmed issues, or returns `CANNOT_FIX`.
 3. **Deterministic validation (no AI)**: policy check, sandbox apply, compile, Ruff, regression tests,
    CodeQL rescan, original alert resolved, no new medium-or-higher alerts.
 4. **Review Agent (post-fix review)** independently judges the change and the validation evidence:
    `ACCEPTED`, `REJECTED` or `REQUIRES_HUMAN_REVIEW`.
 5. Failed validation or a rejection is fed back to the Fix Agent (max 3 attempts). Success opens a
    **draft** PR. SecureFix never merges.
-
-This is a demonstration project. Automated fixes cover Python files only.
 
 See [docs/PROJECT_ARCHITECTURE.md](docs/PROJECT_ARCHITECTURE.md) for the full design.
 
@@ -31,32 +28,26 @@ copy .env.example .env   # then fill OPENAI_API_KEY and GITHUB_TOKEN
 
 GitHub token permissions: contents write, pull requests write, actions read, code scanning alerts read.
 
-## Where fixes are tested
+Sandbox image (needs Docker):
 
-Fixes are applied and tested on this computer by `LocalExecutor`. Once the local checks pass, SecureFix
-pushes a branch, GitHub runs CodeQL on it, and an accepted fix becomes a draft PR.
-
-- Target code runs with your current operating-system user's permissions. Use only trusted repositories.
-- Install the target repository's dependencies in the SecureFix environment first.
-- Child processes receive only an allowlist of environment variables, so API keys and tokens are not
-  inherited. Target code can still read files on disk, including `.env`.
-- Local execution was tested on Windows. Linux handling is covered by unit tests only and is unverified.
+```powershell
+docker build -t securefix-sandbox:latest -f docker/sandbox.Dockerfile docker
+```
 
 ## Usage
 
 ```powershell
-securefix alerts
+securefix alerts --repo owner/securefix-demo-target
 securefix triage --context schemas/examples/alert_context.json
-securefix run --alert 34
-securefix run --repo owner/name --all
-securefix ui                 # dashboard for TARGET_REPO at http://127.0.0.1:8000
-securefix ui --port 8765     # if that port is busy
+securefix run --repo owner/securefix-demo-target --alert 1 2
+securefix run --repo owner/securefix-demo-target --all
+securefix run --repo owner/securefix-demo-target --all --sandbox local   # dev only, no isolation
+securefix ui   # dashboard for TARGET_REPO at http://127.0.0.1:8000
 ```
 
 `--repo` defaults to `TARGET_REPO` from `.env`; alerts are read for `TARGET_REF` when it is set.
 
-Results are written to `runs/{run_id}/` (`alert-{n}.json`, `alert-{n}.trace.jsonl`, `context-{n}.json`,
-`summary.json`).
+Results are written to `runs/{run_id}/` (`alert-{n}.json`, `alert-{n}.trace.jsonl`, `summary.json`).
 
 ## Demo target
 
@@ -73,12 +64,6 @@ pytest
 No API keys are needed. The suite includes a real local sandbox run against `demo_target/`
 and offline end-to-end runs with simulated GitHub and CodeQL.
 
-A separate real-model evaluation calls OpenAI on prepared inputs and writes to `runs/eval-v2-<timestamp>/`:
-
-```powershell
-python -m evals.run_eval --max-cost 3
-```
-
 ## Docs
 
 - [Developer guidelines](docs/DEVELOPER_GUIDELINES.md) (start here)
@@ -90,4 +75,3 @@ python -m evals.run_eval --max-cost 3
 - [Daily progress](docs/DAILY_PROGRESS.md)
 - [Demo script](docs/DEMO_SCRIPT.md)
 - [Implementation report](docs/IMPLEMENTATION_REPORT.md)
-- [Pending work and status update](docs/SECUREFIX_PENDING_WORK_AND_CLARIFICATIONS.md)

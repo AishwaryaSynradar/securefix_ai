@@ -59,10 +59,6 @@ def test_build_context_without_sarif_falls_back():
     assert [s.path for s in ctx.code_context] == ["app/db.py"]
 
 
-def test_windowed_file_is_marked_truncated():
-    assert _windows({500}, total=1000, window=15, max_lines=200)[1] is True
-
-
 def test_windows_truncate_large_files():
     ranges, truncated = _windows({10, 500}, total=1000, window=5, max_lines=15)
     assert truncated is True

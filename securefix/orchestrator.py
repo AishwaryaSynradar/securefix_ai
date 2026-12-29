@@ -14,7 +14,7 @@ from typing import Protocol, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 # Raised when an agent cannot produce a result.
-from securefix.agents.base import AgentError, repair_hook
+from securefix.agents.base import AgentError
 # Raised when a GitHub API call fails.
 from securefix.github.client import GitHubError
 # Contracts passed between the steps.
@@ -144,11 +144,7 @@ class Orchestrator:
         # Trace the start.
         self._trace(ctx, "start", rule_id=ctx.alert.rule_id, commit_sha=ctx.commit_sha)
         # Run the graph (recursion_limit is a safety net; 3 attempts need far fewer steps).
-        token = repair_hook.set(lambda error: self._trace(ctx, "repair", error=error))
-        try:
-            state: State = self.graph.invoke({"ctx": ctx, "attempts": []}, {"recursion_limit": 50})
-        finally:
-            repair_hook.reset(token)
+        state: State = self.graph.invoke({"ctx": ctx, "attempts": []}, {"recursion_limit": 50})
         # Build the record from the final state.
         record = RemediationRecord(
             run_id=ctx.run_id,  # run id

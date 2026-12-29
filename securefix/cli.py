@@ -28,14 +28,14 @@ from securefix.github.context import ContextBuilder
 from securefix.llm import LLMError, OpenAIJSONClient
 # The LangGraph state machine.
 from securefix.orchestrator import Orchestrator
-# Contracts for the `triage` input and for alerts that cannot be read.
-from securefix.schemas import AlertContext, FinalStatus, RemediationRecord, utcnow
+# Contract for the `triage` command input.
+from securefix.schemas import AlertContext
 # CodeQL rescan checks.
 from securefix.validation.codeql_verify import CodeQLVerifier
 # Runs all 8 checks.
 from securefix.validation.runner import ValidationRunner
-# Local sandbox and its executor.
-from securefix.validation.sandbox import LocalExecutor, Sandbox
+# Sandbox and its two executors.
+from securefix.validation.sandbox import DockerExecutor, LocalExecutor, Sandbox
 
 
 # Create a GitHub client from settings.
@@ -53,11 +53,11 @@ def _review_agent(settings: Settings) -> ReviewAgent:
 
 
 # Wire together agents, validation and GitHub into one Orchestrator.
-def build_orchestrator(settings: Settings, client: GitHubClient) -> Orchestrator:
+def build_orchestrator(settings: Settings, client: GitHubClient, sandbox_mode: str) -> Orchestrator:
     # One OpenAI client shared by both agents.
     llm = OpenAIJSONClient(settings.openai_api_key)
-    # Fixes are tested on this machine.
-    executor = LocalExecutor()
+    # Docker sandbox, or the unsafe local one for development.
+    executor = DockerExecutor(settings.sandbox_image) if sandbox_mode == "docker" else LocalExecutor()
     # Validation runner with all checks.
     validator = ValidationRunner(
         client,  # GitHub client
@@ -70,7 +70,7 @@ def build_orchestrator(settings: Settings, client: GitHubClient) -> Orchestrator
     # Build the orchestrator.
     return Orchestrator(
         ReviewAgent(llm, settings.openai_model_review, settings.triage_confidence_threshold),  # Agent 1
-        FixAgent(llm, settings.openai_model_fix, settings.max_files_changed, settings.max_changed_lines),  # Agent 2
+        FixAgent(llm, settings.openai_model_fix),  # Agent 2
         validator,  # deterministic checks
         client,  # opens draft PRs
         settings.runs_dir,  # output folder
@@ -104,70 +104,6 @@ def cmd_triage(args, settings: Settings) -> int:
     return 0
 
 
-# Hide configured secrets in text.
-def mask(settings: Settings, text: str) -> str:
-    for secret in (getattr(settings, "openai_api_key", ""), getattr(settings, "github_token", "")):
-        if secret:
-            text = text.replace(secret, "***")
-    return text
-
-
-# Record an alert that stopped unexpectedly, unless it already has a record.
-def _record_crash(settings: Settings, out: Path, run_id: str, repo: str, alert: dict, rule: str,
-                  exc: Exception) -> RemediationRecord:
-    number = alert["number"]
-    path = out / f"alert-{number}.json"
-    if path.exists():
-        return RemediationRecord.model_validate_json(path.read_text(encoding="utf-8"))
-    reason = mask(settings, f"Unexpected error: {str(exc) or type(exc).__name__}")
-    now = utcnow()
-    record = RemediationRecord(run_id=run_id, repo=repo, alert_number=number,
-                               final_status=FinalStatus.NEEDS_HUMAN_REVIEW, status_reason=reason, finished_at=now)
-    path.write_text(record.model_dump_json(indent=2), encoding="utf-8")
-    trace = out / f"alert-{number}.trace.jsonl"
-    events = [] if trace.exists() else [{"event": "start", "rule_id": rule}]
-    events.append({"event": "finish", "final_status": record.final_status.value, "reason": reason, "crashed": True})
-    with open(trace, "a", encoding="utf-8") as fh:
-        for e in events:
-            fh.write(json.dumps({"ts": now.isoformat(), "alert": number, **e}) + "\n")
-    return record
-
-
-# Save a record and trace for an alert whose context could not be built, so the run can continue.
-def _context_failure(out: Path, repo: str, alert: dict, run_id: str, exc: Exception,
-                     # Values that must never be written to disk.
-                     secrets: tuple[str, ...]) -> RemediationRecord:
-    # Error text.
-    error = str(exc)
-    # Mask each configured secret.
-    for secret in filter(None, secrets):
-        # Replace it.
-        error = error.replace(secret, "***")
-    # A person has to look at this alert.
-    record = RemediationRecord(run_id=run_id, repo=repo, alert_number=alert["number"],
-                               # Final status and cause.
-                               final_status=FinalStatus.NEEDS_HUMAN_REVIEW,
-                               # Explain what failed.
-                               status_reason=f"Could not read the alert context: {error}", finished_at=utcnow())
-    # Events in the same format as the orchestrator's trace, for the dashboard.
-    events = [
-        # The failed stage.
-        {"event": "context_error", "error": error, "rule_id": (alert.get("rule") or {}).get("id", "")},
-        # The outcome.
-        {"event": "finish", "final_status": record.final_status.value, "reason": record.status_reason},
-    ]
-    # One JSON line per event.
-    (out / f"alert-{alert['number']}.trace.jsonl").write_text(
-        # Add timestamp and alert number.
-        "".join(json.dumps({"ts": utcnow().isoformat(), "alert": alert["number"], **e}) + "\n" for e in events),
-        # Text encoding.
-        encoding="utf-8")
-    # The full record.
-    (out / f"alert-{alert['number']}.json").write_text(record.model_dump_json(indent=2), encoding="utf-8")
-    # Return it for the summary.
-    return record
-
-
 # Run the pipeline for each alert, save summary.json and call on_record after each one.
 def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestrator, repo: str,
                # Optional callbacks report progress to the caller.
@@ -184,32 +120,12 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
     for alert in alerts:
         # Report which alert is being read.
         on_start(alert["number"])
-        # Rule id, known even if the context cannot be built.
-        rule = (alert.get("rule") or {}).get("id", "")
-        try:
-            try:
-                # Build the context (code, data flow).
-                ctx = builder.build(repo, alert, run_id)
-            # Missing file, API error or unexpected alert data.
-            except (GitHubError, KeyError, ValueError) as exc:
-                # Keep any record that already exists.
-                if (out / f"alert-{alert['number']}.json").exists():
-                    raise
-                record = _context_failure(out, repo, alert, run_id, exc,
-                                          # Keys to mask.
-                                          (getattr(settings, "github_token", ""),
-                                           getattr(settings, "openai_api_key", "")))
-            else:
-                rule = ctx.alert.rule_id
-                (out / f"context-{ctx.alert.number}.json").write_text(ctx.model_dump_json(indent=2),
-                                                                        encoding="utf-8")
-                # Run triage, fix, validation, review and PR.
-                record = orchestrator.run(ctx)
-        # One broken alert must not stop the rest.
-        except Exception as exc:
-            record = _record_crash(settings, out, run_id, repo, alert, rule, exc)
+        # Build the context (code, data flow).
+        ctx = builder.build(repo, alert, run_id)
+        # Run triage, fix, validation, review and PR.
+        record = orchestrator.run(ctx)
         # Short summary of the result.
-        line = {"alert": record.alert_number, "rule": rule, "final_status": record.final_status.value,
+        line = {"alert": record.alert_number, "rule": ctx.alert.rule_id, "final_status": record.final_status.value,
                 "attempts": len(record.attempts), "pr": record.pr.url if record.pr else None,
                 "reason": record.status_reason}
         # Add to the summary list.
@@ -227,12 +143,14 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
 # `securefix run`: full pipeline for the selected alerts.
 def cmd_run(args, settings: Settings) -> int:
     # Warn that local mode has no isolation.
-    print("WARNING: target code runs on this machine as your user. Use only trusted repositories.",
-          file=sys.stderr)
+    if args.sandbox == "local":
+        # Warning goes to stderr.
+        print("WARNING: local sandbox runs target code on this machine without isolation (dev only).",
+              file=sys.stderr)
     # GitHub client.
     client = _github(settings)
     # Full pipeline.
-    orchestrator = build_orchestrator(settings, client)
+    orchestrator = build_orchestrator(settings, client, args.sandbox)
 
     # Open alerts on the target branch.
     alerts = client.list_alerts(args.repo, ref=settings.target_ref or None)
@@ -277,13 +195,6 @@ def cmd_ui(args, settings: Settings) -> int:
     # The dashboard API.
     from securefix.api import create_app
 
-    import socket
-    with socket.socket() as probe:
-        try:
-            probe.bind(("127.0.0.1", args.port))
-        except OSError:
-            print(f"error: port {args.port} is in use. Try: securefix ui --port {args.port + 1}", file=sys.stderr)
-            return 2
     # Tell the user where to go.
     print(f"SecureFix dashboard: http://127.0.0.1:{args.port}")
     # Serve on localhost only.
@@ -323,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     target.add_argument("--all", action="store_true", help="all open CodeQL alerts")
     # Safety limit on alerts per run.
     p.add_argument("--max-alerts", type=int, default=10)
+    # Sandbox mode (Docker by default).
+    p.add_argument("--sandbox", choices=["docker", "local"], default="docker")
 
     # `ui` subcommand.
     p = sub.add_parser("ui", help="open the local dashboard")

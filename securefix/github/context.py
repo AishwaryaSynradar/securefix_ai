@@ -142,8 +142,8 @@ def _windows(lines_of_interest: set[int], total: int, window: int, max_lines: in
         else:
             # Add it.
             ranges.append([start, end])
-    # Output ranges and lines used so far. A windowed file is never sent whole.
-    out, used, truncated = [], 0, True
+    # Output ranges, lines used so far, and whether anything was cut.
+    out, used, truncated = [], 0, False
     # Add windows until the line budget runs out.
     for start, end in ranges:
         # Budget already used up.
@@ -252,7 +252,6 @@ class ContextBuilder:
             analyses = [a for a in self.client.list_analyses(repo, ref=ref) if a.get("commit_sha") == commit_sha]
             # No analysis for that commit.
             if not analyses:
-                log.warning("no CodeQL analysis for alert %s on %s; data flow unavailable", alert.number, ref)
                 # Continue without data flow.
                 return []
             # Newest analysis for the commit.

@@ -6,8 +6,8 @@ secure code change, as a unified diff with a structured explanation.
 
 ## Code and prompt
 - Code: `securefix/agents/fix_agent.py` (`FixAgent.run(request: FixRequest) -> FixProposal`)
-- Prompt: `securefix/prompts/fix_agent.md` (version `fix-v2`)
-- Model: `OPENAI_MODEL_FIX` (default `gpt-4o`), temperature 0, JSON-object response format.
+- Prompt: `securefix/prompts/fix_agent.md` (version `fix-v1`)
+- Model: `OPENAI_MODEL_FIX` (default `gpt-4o-mini`), temperature 0, JSON-object response format.
 
 ## Input
 `FixRequest`:
@@ -17,13 +17,11 @@ secure code change, as a unified diff with a structured explanation.
 - `previous_attempts` - earlier diffs, the validation checks they failed (name + details) and any
   `review_feedback` from the post-fix review.
 - `numbered_code` - the code windows with line numbers, added to the model's copy of the request.
-- `policy_limits` - `max_files_changed` and `max_changed_lines` from settings, added the same way.
 
 ## Responsibilities
 1. Change only files in `remediation_guidance.allowed_files`.
 2. Make a minimal change; no refactoring, renaming or reformatting.
-3. Keep signatures, return values, routes and behavior for valid input, including how failed commands are handled.
-   Deleting a function, class or route fails the `policy` check.
+3. Keep signatures, return values, routes and behavior for valid input.
 4. Respect every guidance constraint; use only existing dependencies.
 5. On retry, address every failed check and do not repeat a rejected approach.
 6. Return `FIX_PROPOSED` with `files_changed`, `unified_diff`, `explanation`
@@ -39,11 +37,10 @@ secure code change, as a unified diff with a structured explanation.
 |---|---|
 | Output fails schema validation | One repair round; if still invalid, `CANNOT_FIX` with the validation error |
 | No code for any allowed file | `CANNOT_FIX` without calling the model |
-| Model output is missing edits or explanation, or has a blank explanation field | Schema error (then repair) |
-| `CANNOT_FIX` with a blank reason or leftover edits | Schema error (then repair) |
+| Model output is missing edits or explanation | Schema error (then repair) |
 | Edit outside `allowed_files`, original lines not in the shown code, ambiguous location, overlapping or no-op edits | Rejected (then repair) |
 | Same change as an earlier attempt | Rejected (then repair) |
-| Hunk at the edge of a code window | `build_diff()` cannot add context beyond the window, so such a hunk may fail `git apply -C1` |
+| Hunk at the edge of a code window | `git apply -C1`: at least 1 context line on each side of every change must still match the real file |
 | OpenAI unreachable after SDK retries | `AgentError`; orchestrator ends with `NEEDS_HUMAN_REVIEW` |
 
 The model returns edits `{path, start_line, original, replacement}`. `build_diff()` finds `original`

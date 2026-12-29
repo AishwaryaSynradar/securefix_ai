@@ -9,14 +9,6 @@
   ],
   "validation_evidence": ["tests", "alert_resolved", "no_new_alerts"],
   "issues": [],
-  "reasoning": {
-    "vulnerability": "User input is interpolated into a SQL statement.",
-    "root_cause_correction": "Input is now passed as data to a parameterised query.",
-    "code_change": "The f-string is replaced by a ? placeholder bound at execute time.",
-    "alternative_attack_paths": "Quotes or encodings in name stay inside the bound value and cannot change the SQL.",
-    "functionality_preservation": "find_user keeps its signature, columns and return value.",
-    "validation_summary": "Regression tests still pass and CodeQL no longer reports the alert."
-  },
-  "prompt_version": "fix-review-v2",
+  "prompt_version": "fix-review-v1",
   "model": "gpt-4o"
 }
