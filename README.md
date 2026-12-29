@@ -12,8 +12,8 @@ SecureFix reads open CodeQL alerts from a GitHub repository and, for each alert:
    CodeQL rescan, original alert resolved, no new medium-or-higher alerts.
 4. **Review Agent (post-fix review)** independently judges the change and the validation evidence:
    `ACCEPTED`, `REJECTED` or `REQUIRES_HUMAN_REVIEW`.
-5. Failed validation or a rejection is fed back to the Fix Agent (max 3 attempts). Success opens a
-   **draft** PR. SecureFix never merges.
+5. Failed validation or a rejection is fed back to the Fix Agent (max 3 attempts). Success adds the fix to
+   one shared **draft** PR. SecureFix never merges.
 
 This is a demonstration project. Automated fixes cover Python files only.
 
@@ -34,13 +34,24 @@ GitHub token permissions: contents write, pull requests write, actions read, cod
 ## Where fixes are tested
 
 Fixes are applied and tested on this computer by `LocalExecutor`. Once the local checks pass, SecureFix
-pushes a branch, GitHub runs CodeQL on it, and an accepted fix becomes a draft PR.
+commits them to the shared `autofix` branch and GitHub runs CodeQL on that commit.
 
 - Target code runs with your current operating-system user's permissions. Use only trusted repositories.
 - Install the target repository's dependencies in the SecureFix environment first.
 - Child processes receive only an allowlist of environment variables, so API keys and tokens are not
   inherited. Target code can still read files on disk, including `.env`.
 - Local execution was tested on Windows. Linux handling is covered by unit tests only and is unverified.
+
+## Shared autofix branch
+
+Every attempt is committed to one branch, `autofix` (`SECUREFIX_AUTOFIX_BRANCH`). The target repository's
+CodeQL workflow must run on pushes to that branch.
+
+- Accepted fixes are stacked, so each later fix builds on the earlier ones.
+- All accepted fixes share one open draft PR into the base branch.
+- An attempt that is not accepted is reversed by a new commit that restores the previous contents.
+  SecureFix never force-pushes.
+- While a candidate fix is being checked, it is briefly visible on `autofix` and in the open PR.
 
 ## Usage
 

@@ -62,7 +62,9 @@ class CodeQLVerifier:
                 # CodeQL workflow runs for the commit (empty if CodeQL runs some other way).
                 runs = [r for r in self.client.list_workflow_runs(repo, commit_sha)
                         # Match by workflow name.
-                        if "codeql" in (r.get("name") or "").lower()]
+                        if "codeql" in (r.get("name") or "").lower()
+                        # Ignore runs of the same commit on other branches or for a pull request.
+                        and r.get("head_branch", branch) == branch and r.get("event") != "pull_request"]
                 # A run that ended badly means the results cannot be trusted.
                 failed = [r for r in runs if r.get("status") == "completed"
                           # Skipped and neutral runs are not failures.
@@ -95,7 +97,7 @@ class CodeQLVerifier:
                     # Infrastructure error with a hint about the workflow trigger.
                     return _result(CheckName.CODEQL_RESCAN, CheckStatus.ERROR,
                                    f"no CodeQL analysis for {commit_sha[:7]} on {ref} after {self.timeout_s}s; "
-                                   "check that the CodeQL workflow runs on securefix/** branches", t0)
+                                   f"check that the CodeQL workflow runs on pushes to {branch}", t0)
                 # Wait before polling again.
                 self.sleep(self.poll_s)
         # GitHub API call failed.

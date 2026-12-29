@@ -30,10 +30,33 @@ from securefix.validation.policy import DiffError, check_policy, parse_unified_d
 from securefix.validation.sandbox import Sandbox
 
 
-# Name of the autofix branch, unique per alert, attempt and run.
-def branch_name(ctx: AlertContext, attempt: int) -> str:
-    # e.g. securefix/alert-7-a1-1a2b3c4d
-    return f"securefix/alert-{ctx.alert.number}-a{attempt}-{ctx.run_id[:8]}"
+# Commit message prefixes that mark SecureFix's own commits.
+FIX_PREFIX = "SecureFix: fix "
+UNDO_PREFIX = "SecureFix: undo "
+
+
+# Hidden marker in a pull request body recording that one pushed fix was accepted.
+def accepted_marker(alert: int, sha: str) -> str:
+    return f"<!-- securefix-accepted alert={alert} commit={sha} -->"
+
+
+def has_stacked_fix(commits: list[dict], body: str, branch: str) -> bool:
+    """True when some accepted fix is stacked; raises on foreign or unaccepted commits."""
+    undone = {c["commit"]["message"].removeprefix(UNDO_PREFIX).split(" ")[0] for c in commits
+              if c["commit"]["message"].startswith(UNDO_PREFIX)}
+    stacked = False
+    for c in commits:
+        message, sha = c["commit"]["message"], c["sha"]
+        if message.startswith(UNDO_PREFIX):
+            continue
+        if not message.startswith(FIX_PREFIX):
+            raise GitHubError(f"autofix unavailable: {branch} has a commit not made by SecureFix ({sha[:7]})")
+        if sha in undone:
+            continue
+        if f"commit={sha} -->" not in body:
+            raise GitHubError(f"autofix unavailable: {branch} holds an unaccepted change ({sha[:7]})")
+        stacked = True
+    return stacked
 
 
 # Combine all check results into one overall outcome.
@@ -112,7 +135,13 @@ class ValidationRunner:
         workspaces_dir: Path,  # where repo snapshots are downloaded
         max_files: int = 3,  # policy: max changed files
         max_changed_lines: int = 80,  # policy: max changed lines
+        branch: str = "autofix",  # shared branch for every fix
     ):
+        self.branch = branch
+        # Branch head to build on when it differs from the context commit but has the same contents.
+        self._heads: dict[tuple[str, int], str] = {}
+        # Latest pushed commit, so even an interrupted validation can be undone.
+        self.pending: str | None = None
         # GitHub client.
         self.client = client
         # Sandbox.
@@ -126,8 +155,59 @@ class ValidationRunner:
         # Line limit.
         self.max_changed_lines = max_changed_lines
 
+    # Get the shared branch ready and return the (ref, sha) to read the alert from, if stacked.
+    def prepare(self, repo: str, alert: dict, run_id: str) -> tuple[str, str] | None:
+        branch = self.branch
+        instance = alert["most_recent_instance"]
+        base_ref = instance["ref"]
+        base = base_ref.removeprefix("refs/heads/")
+        if not base_ref.startswith("refs/heads/") or base == branch:
+            raise GitHubError(f"autofix unavailable: cannot fix an alert reported on {base_ref}")
+        pull = self.client.find_open_pull(repo, branch, base)
+        if pull and not pull.get("draft"):
+            raise GitHubError(f"autofix unavailable: pull request #{pull['number']} from {branch} is not a draft")
+        base_head = self.client.get_branch_sha(repo, base)
+        head = self.client.find_branch(repo, branch)
+        stacked = False
+        if head is not None and head != base_head:
+            diff = self.client.compare(repo, base_head, head)
+            if diff["status"] == "behind":
+                self.client.fast_forward(repo, branch, head, base_head)
+                head = base_head
+            elif diff["status"] == "ahead" and diff.get("total_commits", 0) <= len(diff["commits"]):
+                stacked = has_stacked_fix(diff["commits"], (pull or {}).get("body") or "", branch)
+            else:
+                raise GitHubError(f"autofix unavailable: {branch} has diverged from {base}")
+        if stacked:
+            ref = f"refs/heads/{branch}"
+        else:
+            ref = base_ref
+            if head is not None and head != instance["commit_sha"]:
+                # Same contents under a later restore commit, or a newer base.
+                self._heads[(run_id, alert["number"])] = head
+            if instance["commit_sha"] == base_head:
+                return None
+        sha = head if stacked else base_head
+        scan = self.verifier.wait_for_analysis(repo, ref.removeprefix("refs/heads/"), sha)
+        if scan.status is not CheckStatus.PASSED:
+            raise GitHubError(f"autofix unavailable: {scan.details}")
+        return ref, sha
+
+    # The commit the next push for this alert must build on.
+    def _head(self, ctx: AlertContext) -> str:
+        return self._heads.get((ctx.run_id, ctx.alert.number), ctx.commit_sha)
+
+    # Undo an attempt that was pushed but not accepted into the pull request.
+    def undo(self, ctx: AlertContext, sha: str) -> str:
+        restored = self.client.restore_branch(ctx.repo, self.branch, sha, self._head(ctx),
+                                              f"{UNDO_PREFIX}{sha} (alert #{ctx.alert.number})")
+        self.pending = None
+        self._heads[(ctx.run_id, ctx.alert.number)] = restored
+        return restored
+
     # Run checks 1-8 in order, stopping at the first that does not pass, and build the report.
     def validate(self, ctx: AlertContext, triage: TriageResult, proposal: FixProposal) -> ValidationReport:
+        self.pending = None
         # Results collected so far.
         checks: list[CheckResult] = []
         # Autofix branch (set only if we push).
@@ -178,21 +258,22 @@ class ValidationRunner:
         # Push only if everything local passed.
         if not _not_passing(checks):
             # Autofix branch name.
-            branch = branch_name(ctx, proposal.attempt)
+            branch = self.branch
             # Start timer for a possible push error.
             t0 = time.monotonic()
-            # Commit the fixed files to a new branch.
+            # Commit the fixed files to the shared branch.
             try:
                 # New content of each changed file, read from the patched workspace.
                 files = {
                     c.path: _read_exact(workspace / c.path)
                     for c in parse_unified_diff(proposal.unified_diff)
                 }
-                # Create the commit and branch on GitHub (this triggers CodeQL).
-                commit_sha = self.client.commit_to_new_branch(
-                    ctx.repo, ctx.commit_sha, branch, files,
+                # Commit to the shared branch on GitHub (this triggers CodeQL).
+                commit_sha = self.client.commit_to_branch(
+                    ctx.repo, self._head(ctx), branch, files,
                     # Commit message.
-                    f"SecureFix: fix {ctx.alert.rule_id} (alert #{ctx.alert.number}, attempt {proposal.attempt})",
+                    f"{FIX_PREFIX}{ctx.alert.rule_id} (alert #{ctx.alert.number}, attempt {proposal.attempt}, "
+                    f"run {ctx.run_id[:8]})",
                 )
             # Push or file read failed.
             except (GitHubError, OSError, UnicodeDecodeError) as exc:
@@ -205,6 +286,7 @@ class ValidationRunner:
 
         # Checks 6-8 only if the commit was pushed.
         if commit_sha:
+            self.pending = commit_sha
             # Check 6: wait for CodeQL to analyse the commit.
             checks.append(self.verifier.wait_for_analysis(ctx.repo, branch, commit_sha))
             # Checks 7-8 only if the analysis finished.

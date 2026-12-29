@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from securefix.agents import AgentError
 from securefix.github import GitHubError
 from securefix.orchestrator import Orchestrator
@@ -58,9 +60,16 @@ class FakeFix:
 class FakeValidator:
     """Returns outcomes in order, e.g. [FAILED, PASSED]."""
 
-    def __init__(self, *outcomes):
+    def __init__(self, *outcomes, undo_error=None):
         self.outcomes = list(outcomes)
         self.calls = 0
+        self.undone, self.undo_error = [], undo_error
+
+    def undo(self, ctx, sha):
+        if self.undo_error:
+            raise self.undo_error
+        self.undone.append(sha)
+        return "restored"
 
     def validate(self, ctx, triage, proposal):
         self.calls += 1
@@ -70,7 +79,7 @@ class FakeValidator:
         checks = [CheckResult(name=n, status=CheckStatus.PASSED) for n in REQUIRED_CHECKS[:-1]]
         checks.append(CheckResult(name=CheckName.NO_NEW_ALERTS, status=status, details=f"attempt {proposal.attempt}"))
         return ValidationReport(alert_number=1, attempt=proposal.attempt, overall=outcome,
-                                branch=f"securefix/alert-1-a{proposal.attempt}-run", checks=checks,
+                                branch="autofix", commit_sha=f"c{ctx.alert.number}a{proposal.attempt}", checks=checks,
                                 feedback_for_fix_agent="no_new_alerts failed" if status is CheckStatus.FAILED else "")
 
 
@@ -82,8 +91,17 @@ class FakePR:
     def create_draft_pull(self, repo, head, base, title, body):
         if self.error:
             raise GitHubError("422", 422)
-        self.created.append({"head": head, "base": base, "title": title, "body": body})
-        return {"html_url": "https://github.com/o/r/pull/5", "number": 5}
+        self.created.append({"head": head, "base": base, "title": title, "body": body, "draft": True,
+                             "html_url": "https://github.com/o/r/pull/5", "number": 5})
+        return self.created[-1]
+
+    def find_open_pull(self, repo, head, base):
+        return next((p for p in self.created if p["head"] == head and p["base"] == base), None)
+
+    def update_pull(self, repo, number, title, body):
+        pr = next(p for p in self.created if p["number"] == number)
+        pr.update(title=title, body=body)
+        return pr
 
     def merge(self, *a, **kw):
         raise AssertionError("SecureFix must never merge")
@@ -100,7 +118,7 @@ def test_happy_path_creates_draft_pr(tmp_path, alert_context, triage, fix_propos
     record = orch.run(alert_context)
     assert record.final_status is FinalStatus.PR_CREATED
     assert record.pr.draft is True and record.pr.number == 5
-    assert pr.created[0]["head"] == "securefix/alert-1-a1-run"
+    assert pr.created[0]["head"] == "autofix"
     assert pr.created[0]["base"] == "main"
     assert "never merges" in pr.created[0]["body"]
     saved = json.loads((tmp_path / alert_context.run_id / "alert-1.json").read_text())
@@ -231,3 +249,51 @@ def test_pr_creation_error_goes_to_human(tmp_path, alert_context, triage, fix_pr
     record = orch.run(alert_context)
     assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW
     assert "PR creation failed" in record.status_reason
+    assert orch.validator.undone == ["c1a1"]
+
+
+def test_second_fix_joins_the_open_draft_pr(tmp_path, alert_context, triage, fix_proposal):
+    validator = FakeValidator(ValidationOutcome.PASSED, ValidationOutcome.PASSED)
+    orch, pr = make(tmp_path, triage, FakeFix(fix_proposal), validator)
+    first = orch.run(alert_context)
+    other = alert_context.model_copy(update={"alert": alert_context.alert.model_copy(update={"number": 2})})
+    second = orch.run(other)
+    assert first.pr.number == second.pr.number == 5 and len(pr.created) == 1
+    body = pr.created[0]["body"]
+    assert "# Alert #1:" in body and "# Alert #2:" in body
+    assert "commit=c1a1" in body and "commit=c2a1" in body
+    assert body.count("never merges") == 1
+    assert pr.created[0]["title"] == "[SecureFix] Fix 2 CodeQL alerts"
+    assert "added to the open draft PR" in second.status_reason and validator.undone == []
+
+
+def test_unaccepted_attempts_are_undone(tmp_path, alert_context, triage, fix_proposal):
+    review = FakeReview(triage, decisions=[ReviewDecision.REJECTED, ReviewDecision.ACCEPTED])
+    validator = FakeValidator(ValidationOutcome.FAILED, ValidationOutcome.PASSED, ValidationOutcome.PASSED)
+    make(tmp_path, triage, FakeFix(fix_proposal), validator, review=review)[0].run(alert_context)
+    assert validator.undone == ["c1a1", "c1a2"]
+
+    for review_kw, outcome in (({}, ValidationOutcome.ERROR),
+                               ({"decisions": [ReviewDecision.REQUIRES_HUMAN_REVIEW]}, ValidationOutcome.PASSED),
+                               ({"review_error": AgentError("down")}, ValidationOutcome.PASSED)):
+        validator = FakeValidator(outcome)
+        make(tmp_path, triage, FakeFix(fix_proposal), validator,
+             review=FakeReview(triage, **review_kw))[0].run(alert_context)
+        assert validator.undone == ["c1a1"]
+
+
+def test_unexpected_exception_undoes_the_attempt(tmp_path, alert_context, triage, fix_proposal):
+    validator = FakeValidator(ValidationOutcome.PASSED)
+    review = FakeReview(triage, review_error=RuntimeError("boom"))
+    with pytest.raises(RuntimeError):
+        make(tmp_path, triage, FakeFix(fix_proposal), validator, review=review)[0].run(alert_context)
+    assert validator.undone == ["c1a1"]
+
+
+def test_failed_undo_stops_the_run(tmp_path, alert_context, triage, fix_proposal):
+    fix = FakeFix(fix_proposal)
+    validator = FakeValidator(ValidationOutcome.FAILED, undo_error=GitHubError("403", 403))
+    orch, _ = make(tmp_path, triage, fix, validator)
+    record = orch.run(alert_context)
+    assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW and len(fix.requests) == 1
+    assert "autofix holds an unaccepted change" in record.status_reason == orch.stopped

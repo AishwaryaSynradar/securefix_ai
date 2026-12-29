@@ -32,8 +32,8 @@ class FakeGitHub:
         shutil.copytree(ROOT / "demo_target", dest, dirs_exist_ok=True)
         return dest
 
-    def commit_to_new_branch(self, repo, base_sha, branch, files, message):
-        self.commits.append({"branch": branch, "files": files, "message": message})
+    def commit_to_branch(self, repo, base_sha, branch, files, message):
+        self.commits.append({"base": base_sha, "branch": branch, "files": files, "message": message})
         return "c0ffee0000000000000000000000000000000000"
 
 
@@ -83,7 +83,7 @@ def test_all_checks_pass(tmp_path, alert_context, triage, fix_proposal):
     report = runner(tmp_path, gh=gh).validate(alert_context, triage, fix_proposal)
     assert report.overall is ValidationOutcome.PASSED
     assert [c.name for c in report.checks] == list(REQUIRED_CHECKS)
-    assert report.branch.startswith("securefix/alert-1-a1-")
+    assert report.branch == "autofix"
     assert list(gh.commits[0]["files"]) == ["app/db.py"]
 
 
@@ -154,7 +154,7 @@ def test_reconstruction_mismatch_blocks_push(tmp_path, alert_context, triage, fi
 
 def test_failed_push_clears_branch(tmp_path, alert_context, triage, fix_proposal):
     class Denied(FakeGitHub):
-        def commit_to_new_branch(self, *args):
+        def commit_to_branch(self, *args):
             raise GitHubError("403", 403)
 
     report = runner(tmp_path, gh=Denied()).validate(alert_context, triage, fix_proposal)

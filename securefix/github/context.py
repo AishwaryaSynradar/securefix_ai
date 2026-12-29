@@ -178,7 +178,22 @@ class ContextBuilder:
         self.max_lines_per_file = max_lines_per_file
 
     # Turn one GitHub alert (API JSON) into an AlertContext.
-    def build(self, repo: str, alert_data: dict, run_id: str) -> AlertContext:
+    def build(self, repo: str, alert_data: dict, run_id: str, on: tuple[str, str] | None = None) -> AlertContext:
+        # Branch that contains the alert, which stays the base of any pull request.
+        base_ref = alert_data["most_recent_instance"]["ref"]
+        # Read the alert from another branch when fixes are being stacked there.
+        if on is not None:
+            branch_ref, sha = on
+            found = [i for i in self.client.list_alert_instances(repo, alert_data["number"], ref=branch_ref)
+                     if i.get("state") == "open"]
+            if not found:
+                raise GitHubError(f"autofix unavailable: alert #{alert_data['number']} is already resolved on "
+                                  f"{branch_ref.removeprefix('refs/heads/')}")
+            instance = next((i for i in found if i.get("commit_sha") == sha), None)
+            if instance is None:
+                raise GitHubError(f"autofix unavailable: no CodeQL result for alert #{alert_data['number']} "
+                                  f"on {sha[:7]}")
+            alert_data = {**alert_data, "most_recent_instance": {**instance, "ref": branch_ref}}
         # Convert the alert fields.
         alert = alert_from_api(alert_data)
         # Latest occurrence of the alert.
@@ -239,7 +254,7 @@ class ContextBuilder:
         # Assemble the final context.
         return AlertContext(
             # Run, repository and where the alert was found.
-            run_id=run_id, repo=repo, base_ref=ref, commit_sha=commit_sha, alert=alert,
+            run_id=run_id, repo=repo, base_ref=base_ref, commit_sha=commit_sha, alert=alert,
             # Flow path, code windows and truncation flag.
             data_flow=data_flow, code_context=snippets, context_truncated=truncated,
         )

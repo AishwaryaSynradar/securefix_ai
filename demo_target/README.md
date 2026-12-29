@@ -3,7 +3,7 @@
 Intentionally vulnerable Flask app used to demo SecureFix AI. Do not deploy.
 
 Push this folder as its own GitHub repo (proposed name `securefix-demo-target`) and keep it
-public so CodeQL code scanning is free. The CodeQL workflow runs on `main` and on every
+public so CodeQL code scanning is free. The CodeQL workflow runs on `main`, on `autofix` and on every
 `securefix/**` branch so SecureFix can read rescan results.
 
 | Endpoint | Intended CodeQL alert | Expected triage |

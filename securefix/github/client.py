@@ -279,12 +279,43 @@ class GitHubClient:
         # Read the branch ref and return its commit SHA.
         return self._get_json(f"/repos/{repo}/git/ref/heads/{branch}")["object"]["sha"]
 
-    # Create one commit with the given file contents on top of base_sha, and a new branch pointing to it.
-    def commit_to_new_branch(self, repo: str, base_sha: str, branch: str, files: dict[str, str],
-                             message: str) -> str:
-        """Create one commit on top of `base_sha` with the given file contents and a new branch for it."""
+    # The commit a branch points to, or None when the branch does not exist.
+    def find_branch(self, repo: str, branch: str) -> str | None:
+        try:
+            return self.get_branch_sha(repo, branch)
+        except GitHubError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    # Create a commit object and return its SHA.
+    def _commit(self, repo: str, tree: str, parent: str, message: str) -> str:
+        return self._request("POST", f"/repos/{repo}/git/commits",
+                             json={"message": message, "tree": tree, "parents": [parent]}).json()["sha"]
+
+    # Tree of a commit.
+    def _tree(self, repo: str, sha: str) -> str:
+        return self._get_json(f"/repos/{repo}/git/commits/{sha}")["tree"]["sha"]
+
+    # Move a branch forward without forcing, and only from the commit the caller saw.
+    def fast_forward(self, repo: str, branch: str, expected: str, sha: str) -> None:
+        head = self.get_branch_sha(repo, branch)
+        if head != expected:
+            raise GitHubError(f"branch {branch} moved from {expected[:7]} to {head[:7]}")
+        self._request("PATCH", f"/repos/{repo}/git/refs/heads/{branch}", json={"sha": sha, "force": False})
+
+    # Relationship between two commits or branches.
+    def compare(self, repo: str, base: str, head: str) -> dict:
+        return self._get_json(f"/repos/{repo}/compare/{base}...{head}")
+
+    # Commit new file contents on top of `base_sha`, creating the branch only if it does not exist.
+    def commit_to_branch(self, repo: str, base_sha: str, branch: str, files: dict[str, str],
+                         message: str) -> str:
+        head = self.find_branch(repo, branch)
+        if head is not None and head != base_sha:
+            raise GitHubError(f"branch {branch} moved from {base_sha[:7]} to {head[:7]}")
         # Tree (folder snapshot) of the base commit.
-        base_tree = self._get_json(f"/repos/{repo}/git/commits/{base_sha}")["tree"]["sha"]
+        base_tree = self._tree(repo, base_sha)
         # Existing file modes, so executable files stay executable.
         listing = self._get_json(f"/repos/{repo}/git/trees/{base_tree}", recursive=1)
         modes = {e["path"]: e["mode"] for e in listing.get("tree", []) if e.get("mode") in ("100644", "100755")}
@@ -306,15 +337,18 @@ class GitHubClient:
             },
         ).json()["sha"]
         # New commit with that tree and the base commit as its parent.
-        commit = self._request(
-            # Create a commit object.
-            "POST", f"/repos/{repo}/git/commits",
-            # Message, tree and parent.
-            json={"message": message, "tree": tree, "parents": [base_sha]},
-        ).json()["sha"]
-        # Create the new branch pointing to the commit (fails if the branch already exists).
-        self._request("POST", f"/repos/{repo}/git/refs", json={"ref": f"refs/heads/{branch}", "sha": commit})
+        commit = self._commit(repo, tree, base_sha, message)
+        if head is None:
+            self._request("POST", f"/repos/{repo}/git/refs", json={"ref": f"refs/heads/{branch}", "sha": commit})
+        else:
+            self.fast_forward(repo, branch, base_sha, commit)
         # Return the new commit SHA.
+        return commit
+
+    # Add a commit that brings back the contents of `source_sha`.
+    def restore_branch(self, repo: str, branch: str, head_sha: str, source_sha: str, message: str) -> str:
+        commit = self._commit(repo, self._tree(repo, source_sha), head_sha, message)
+        self.fast_forward(repo, branch, head_sha, commit)
         return commit
 
     # --------------------------------------------------------------- actions
@@ -335,3 +369,13 @@ class GitHubClient:
             # draft=True: a human must review and mark it ready.
             json={"title": title, "head": head, "base": base, "body": body, "draft": True},
         ).json()
+
+    # The open pull request from `head` into `base`, if any.
+    def find_open_pull(self, repo: str, head: str, base: str) -> dict | None:
+        owner = repo.split("/")[0]
+        found = self._get_json(f"/repos/{repo}/pulls", state="open", head=f"{owner}:{head}", base=base)
+        return found[0] if found else None
+
+    # Change the title and body of a pull request.
+    def update_pull(self, repo: str, number: int, title: str, body: str) -> dict:
+        return self._request("PATCH", f"/repos/{repo}/pulls/{number}", json={"title": title, "body": body}).json()

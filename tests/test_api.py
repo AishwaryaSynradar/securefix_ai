@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from securefix import cli
 from securefix.api import create_app, progress
 from securefix.config import load_settings
+from securefix.github import GitHubError
 from securefix.orchestrator import Orchestrator
 from securefix.schemas import TriageVerdict, ValidationOutcome
 
@@ -67,6 +68,9 @@ def wire(monkeypatch, settings, gate=None, fail=False):
         def validate(self, c, t, p):
             outcome = ValidationOutcome.PASSED if c.alert.number == 1 else ValidationOutcome.FAILED
             return FakeValidator(outcome).validate(c, t, p)
+
+        def undo(self, c, sha):
+            return "restored"
 
     def build(s, client):
         return Orchestrator(Review(), Fix(FixProposal.model_validate(fp)), Validator(), FakePR(), s.runs_dir)

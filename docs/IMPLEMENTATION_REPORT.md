@@ -94,7 +94,7 @@ Old run records remain readable because the new fields are optional.
 | Missing context | `CANNOT_FIX` for the Fix Agent, human review for the post-fix review |
 | Edits or quotes not found in the source | Rejected by code-enforced checks |
 | `CANNOT_FIX`, `FALSE_POSITIVE`, human review | Stop |
-| Validated and `ACCEPTED` | Draft PR; never merged |
+| Validated and `ACCEPTED` | Open or update the shared draft PR; never merged |
 
 ## 8. Backend integration status
 
@@ -138,3 +138,12 @@ Known limits:
 - `pytest -q`: 199 passed. `ruff check .`: all checks passed.
 
 Details and evidence are in section K of [SECUREFIX_PENDING_WORK_AND_CLARIFICATIONS.md](SECUREFIX_PENDING_WORK_AND_CLARIFICATIONS.md).
+
+## 12. Shared autofix branch (29 Dec 2026)
+
+- Every attempt is committed to `autofix`. Accepted fixes share one draft PR and are stacked; other attempts are
+  reversed by a restore commit.
+- The target's CodeQL workflow now includes `autofix`. A push there produced analysis `2505904136` on
+  `refs/heads/autofix` for commit `1aa0992`, which `CodeQLVerifier.wait_for_analysis` found.
+- A fix candidate is briefly visible on `autofix` and in the open PR during checks.
+- `pytest -q`: 223 passed. `ruff check .`: all checks passed.

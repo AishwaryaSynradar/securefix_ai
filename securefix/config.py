@@ -44,6 +44,7 @@ class Settings:
     codeql_poll_s: int  # how often to poll for the rescan
     runs_dir: Path  # where audit records are written
     workspaces_dir: Path  # where repositories are downloaded for validation
+    autofix_branch: str = "autofix"  # shared branch that receives every fix
 
 
 # Build Settings from the environment (and .env if present).
@@ -82,4 +83,5 @@ def load_settings() -> Settings:
         runs_dir=Path(os.getenv("SECUREFIX_RUNS_DIR", "runs")),
         # Downloaded repositories folder.
         workspaces_dir=Path(os.getenv("SECUREFIX_WORKSPACES_DIR", "workspaces")),
+        autofix_branch=os.getenv("SECUREFIX_AUTOFIX_BRANCH") or "autofix",
     )

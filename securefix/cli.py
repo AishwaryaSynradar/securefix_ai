@@ -66,6 +66,7 @@ def build_orchestrator(settings: Settings, client: GitHubClient) -> Orchestrator
         settings.workspaces_dir,  # download folder
         settings.max_files_changed,  # policy file limit
         settings.max_changed_lines,  # policy line limit
+        settings.autofix_branch,  # shared fix branch
     )
     # Build the orchestrator.
     return Orchestrator(
@@ -189,7 +190,9 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
         try:
             try:
                 # Build the context (code, data flow).
-                ctx = builder.build(repo, alert, run_id)
+                prepare = getattr(getattr(orchestrator, "validator", None), "prepare", None)
+                on = prepare(repo, alert, run_id) if prepare else None
+                ctx = builder.build(repo, alert, run_id, on) if on else builder.build(repo, alert, run_id)
             # Missing file, API error or unexpected alert data.
             except (GitHubError, KeyError, ValueError) as exc:
                 # Keep any record that already exists.
@@ -207,7 +210,9 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
                 record = orchestrator.run(ctx)
         # One broken alert must not stop the rest.
         except Exception as exc:
-            record = _record_crash(settings, out, run_id, repo, alert, rule, exc)
+            stopped = getattr(orchestrator, "stopped", "")
+            record = _record_crash(settings, out, run_id, repo, alert, rule,
+                                   GitHubError(f"{stopped}; original error: {exc}") if stopped else exc)
         # Short summary of the result.
         line = {"alert": record.alert_number, "rule": rule, "final_status": record.final_status.value,
                 "attempts": len(record.attempts), "pr": record.pr.url if record.pr else None,
@@ -218,6 +223,9 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
         (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         # Report the finished alert.
         on_record(line)
+        # The shared branch could not be cleaned up, so later alerts cannot use it.
+        if getattr(orchestrator, "stopped", ""):
+            raise GitHubError(orchestrator.stopped)
     # Save the summary (also for an empty run).
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     # Return the output folder.

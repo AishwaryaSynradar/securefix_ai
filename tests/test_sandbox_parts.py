@@ -186,11 +186,13 @@ def test_commit_keeps_executable_mode(monkeypatch):
 
     def fake(method, path, **kw):
         sent.append((path, kw.get("json")))
-        data = {"tree": {"sha": "base"}} if path.endswith("/commits/base") and method == "GET" else \
+        data = {"object": {"sha": "base"}} if "/ref/heads/" in path else \
+            {"tree": {"sha": "base"}} if path.endswith("/commits/base") and method == "GET" else \
             {"tree": [{"path": "run.py", "mode": "100755"}]} if method == "GET" else {"sha": "new"}
         return type("R", (), {"json": lambda self: data})()
 
     monkeypatch.setattr(gh, "_request", fake)
-    assert gh.commit_to_new_branch("o/r", "base", "b", {"run.py": "x", "a.py": "y"}, "m") == "new"
-    modes = {e["path"]: e["mode"] for e in sent[2][1]["tree"]}
+    assert gh.commit_to_branch("o/r", "base", "b", {"run.py": "x", "a.py": "y"}, "m") == "new"
+    modes = {e["path"]: e["mode"] for e in sent[3][1]["tree"]}
     assert modes == {"run.py": "100755", "a.py": "100644"}
+    assert sent[-1] == ("/repos/o/r/git/refs/heads/b", {"sha": "new", "force": False})

@@ -151,6 +151,14 @@ const PROBLEMS = {
 };
 // Internal messages translated into plain language. The first match wins.
 const PLAIN = [
+  [/holds an unaccepted change/, "The shared fix branch contains a change that wasn't accepted. Remove it on GitHub before fixing more alerts."],
+  [/already resolved on/, "This alert is already fixed on the shared fix branch, so nothing was changed."],
+  [/has diverged from/, "The shared fix branch and the main branch have both changed separately. Sort that out on GitHub first."],
+  [/not made by SecureFix/, "The shared fix branch has changes that SecureFix didn't make, so SecureFix left it alone."],
+  [/is not a draft/, "The open pull request for the shared fix branch is no longer a draft. Convert it back to a draft before adding fixes."],
+  [/branch \S+ moved from/, "Someone else changed the shared fix branch during this run, so SecureFix didn't overwrite it."],
+  [/no room to describe/, "The shared pull request is full, so this fix was undone. Merge that pull request before adding more fixes."],
+  [/cannot fix an alert reported on|no CodeQL result for alert/, "SecureFix can't safely use the shared fix branch for this alert."],
   [/(POST|PUT|PATCH) \S+ -> 403|push to .* failed: .*-> 403|PR creation failed: .*-> 403/, "GitHub rejected a write request, so SecureFix couldn't save the change there."],
   [/-> 401/, "GitHub didn't accept the configured credentials. Check the GitHub token."],
   [/-> 404/, "GitHub couldn't find what was requested, or the token can't see it."],
@@ -161,11 +169,13 @@ const PLAIN = [
   [/model refused/, "The AI model declined to answer."],
   [/schema validation twice/, "The AI model returned an unusable answer twice."],
   [/push to .* failed/, "SecureFix couldn't upload the fix to GitHub."],
+  [/PR creation failed and the change was undone/, "The fix was verified, but it couldn't be added to the shared pull request, so the change was undone."],
   [/PR creation failed/, "The fix was verified, but GitHub didn't create the pull request."],
   [/could not download/, "SecureFix couldn't download the repository from GitHub."],
   [/reconstructed code/, "SecureFix couldn't confirm that the applied change matches the proposed one, so nothing was uploaded."],
   [/only Python changes/, "SecureFix only fixes Python files."],
   [/no regression tests/, "The repository has no tests, so SecureFix can't tell whether behaviour broke."],
+  [/no passing regression tests/, "The repository has no passing tests, so SecureFix can't tell whether behaviour broke. Check that its dependencies are installed."],
   [/sandbox timeout/, "A check took too long and was stopped."],
   [/sandbox unavailable/, "The tools needed to test the fix aren't available on this computer."],
   [/ruff failed to run/, "The lint tool couldn't run."],
@@ -433,10 +443,13 @@ function outcome(r) {
   const why = r.status_reason || "", last = r.attempts.at(-1), names = checkNames(why);
   const broken = last?.validation_report?.checks.find(c => c.status === "ERROR" || c.status === "FAILED");
   let said = why;
-  if (why.startsWith("Validation infrastructure error")) said = `${names || "A check"} couldn't run, so a person needs to look at this. ${broken && plain(broken.details) || ""}`;
+  if (why.startsWith("Validation infrastructure error")) said = `${names || (broken && (CHECKS[broken.name] || [broken.name])[0]) || "A check"} couldn't run, so a person needs to look at this. ${broken && plain(broken.details) || ""}`;
   else if (why.startsWith("Validation failed")) said = `None of the ${r.attempts.length} attempts passed every check. The last one failed at: ${names}.`;
   else if (why.startsWith("Fix Agent returned CANNOT_FIX")) said = "The Fix Agent couldn't find a safe fix.";
   else if (why.startsWith("Unexpected error")) said = `An unexpected problem stopped this alert. ${plain(why) || ""}`;
+  else if (why.startsWith("Could not read the alert context:")) said = why.includes("autofix unavailable")
+    ? plain(why) || "SecureFix can't safely use the shared fix branch for this alert."
+    : `SecureFix couldn't load the code for this alert. ${plain(why.split(":").slice(1).join(":")) || ""}`;
   else if (/^(Review Agent error|Fix Agent error|Post-fix review error)/.test(why)) said = `${plain(why) || "The AI model couldn't be used."} A person needs to look at this.`;
   else if (why.startsWith("PR blocked")) said = "No pull request was opened because the fix wasn't both verified and accepted.";
   else said = plain(why) || tidy(why);
@@ -464,7 +477,7 @@ async function result(id, n) {
     h("a", { href: `#/run/${id}` }, "Back to run"), h("h1", { style: "margin-top:10px" }, `Alert #${r.alert_number}`),
     r.rule_id ? h("span", { class: "sub code" }, r.rule_id) : "",
     h("div", { class: "verdict" }, status(r.final_status), prOk ? h("a", { class: "primary", href: r.pr.url, target: "_blank", rel: "noopener noreferrer" }, `Open draft PR #${r.pr.number}`) : null),
-    prOk ? h("p", { class: "muted" }, "Review the pull request on GitHub. SecureFix never merges changes.") : outcome(r),
+    prOk ? h("p", { class: "muted" }, `${(r.status_reason || "").includes("added to the open draft PR") ? "This fix was added to the shared draft pull request. " : ""}Review the pull request on GitHub. SecureFix never merges changes.`) : outcome(r),
     ...(t ? [h("h2", {}, t.verdict === "REAL_ISSUE" ? "What was wrong" : "What the Review Agent found"), h("p", {}, plain(t.vulnerability_summary) || tidy(t.vulnerability_summary)),
       t.exploit_scenario ? h("p", {}, h("strong", {}, "How it could be abused: "), t.exploit_scenario) : "",
       t.source || t.sink ? h("p", { class: "muted" }, `Untrusted input enters at ${t.source || "an unknown place"} and is used at ${t.sink || "an unknown place"}.`) : "",

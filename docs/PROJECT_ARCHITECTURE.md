@@ -17,11 +17,11 @@ flowchart TD
     A2 -->|CANNOT_FIX| Failed[FAILED]
     A2 -->|"FIX_PROPOSED (diff)"| Policy[Policy check]
     Policy --> Sandbox["Local sandbox: apply, compile, Ruff, regression tests"]
-    Sandbox --> Push["Push autofix branch"]
+    Sandbox --> Push["Commit to shared autofix branch"]
     Push --> Rescan["Wait for CodeQL rescan"]
     Rescan --> Verify["Original alert resolved + no new medium-or-higher alerts"]
     Verify -->|all passed| Review["Review Agent (post-fix review)"]
-    Review -->|ACCEPTED| PR["Create DRAFT PR"]
+    Review -->|ACCEPTED| PR["Open or update shared DRAFT PR"]
     Review -->|REJECTED| Retry
     Review -->|REQUIRES_HUMAN_REVIEW| HR
     Policy -->|FAILED| Retry{"attempt less than 3?"}
@@ -37,9 +37,9 @@ flowchart TD
 
 | Status | When |
 |---|---|
-| `PR_CREATED` | All 8 checks passed and the post-fix review accepted; draft PR opened |
+| `PR_CREATED` | All 8 checks passed and the post-fix review accepted; shared draft PR opened or updated |
 | `FALSE_POSITIVE` | Review Agent cited the line that neutralizes the flow |
-| `NEEDS_HUMAN_REVIEW` | Uncertain triage or review, LLM unreachable, infrastructure error (sandbox tools, GitHub API, CodeQL timeout), PR creation error or an unexpected error while processing the alert |
+| `NEEDS_HUMAN_REVIEW` | Uncertain triage or review, LLM unreachable, infrastructure error (sandbox tools, GitHub API, CodeQL timeout), PR creation error, an unusable `autofix` branch or an unexpected error while processing the alert |
 | `FAILED` | Fix Agent returned `CANNOT_FIX`, or validation or review turned down the last of 3 attempts |
 
 ## Rules enforced in code
@@ -98,12 +98,30 @@ securefix_ai/
 3. `compile` - `python -m py_compile` on changed Python files. Afterwards `policy` is set to `FAILED` if a function, method, class or route decorator was removed.
 4. `ruff` - `ruff check` on changed files; fails only on violations not present at base. Execution or output problems are `ERROR`.
 5. `tests` - `pytest`; fails if any test that passed at base now fails, errors, is skipped or disappears.
-6. `codeql_rescan` - commit pushed to `securefix/alert-{n}-a{attempt}-{run}`; wait for the CodeQL analysis of that commit.
+6. `codeql_rescan` - fix committed to the shared `autofix` branch; wait for the CodeQL analysis of that commit and for that branch's CodeQL workflow runs to finish.
 7. `alert_resolved` - the original alert has no open instance on the autofix branch.
 8. `no_new_alerts` - no alert open on the branch but not on base with security severity medium, high or critical.
 
 The first check that does not pass stops the pipeline. Later checks are recorded as `SKIPPED`. A timeout keeps
 the results collected so far and marks the timed-out check `ERROR`.
+
+## Shared autofix branch
+
+`ValidationRunner.prepare` readies one branch, `SECUREFIX_AUTOFIX_BRANCH` (default `autofix`), before each alert.
+
+- A branch that is only behind the base is fast-forwarded. The branch is created by the first push if missing.
+- When `autofix` already holds accepted SecureFix fixes, `ContextBuilder` reads the alert and its data flow from
+  the CodeQL results for that head, waiting for the analysis if needed. `main` stays the base for the PR and
+  `no_new_alerts`.
+- The alert goes to `NEEDS_HUMAN_REVIEW` without a push when it is already resolved on `autofix`, when `autofix`
+  has diverged or holds commits SecureFix did not make or accept, or when the open PR is no longer a draft.
+- Pushes only fast-forward from the commit SecureFix expected.
+- Any pushed attempt that is not finally accepted and placed in the PR is reversed by a restore commit. If that
+  fails, the run stops. Later runs refuse to build on a fix commit whose acceptance marker is missing from the
+  PR description.
+- The first accepted fix opens a draft PR. Later ones append a section and update its title.
+- A candidate fix is briefly visible on `autofix` and in the open PR while it is being checked.
+- After a squash merge or closing the PR without merging, delete the `autofix` branch before starting again.
 
 ## Local sandbox
 
@@ -121,7 +139,7 @@ trusted repositories and install their dependencies in the SecureFix environment
 For each run, `runs/{run_id}/` contains:
 - `alert-{n}.json`: the `RemediationRecord` (triage, every fix proposal, validation report and review, PR).
 - `alert-{n}.trace.jsonl`: one line per step with a timestamp, plus a `begin` line when each stage starts and a `repair`
-  line for each model repair round.
+  line for each model repair round and an `undo` line for each reversed fix commit.
 - `context-{n}.json`: the `AlertContext` the agents saw.
 - `summary.json`: one line per alert, updated as each alert finishes.
 

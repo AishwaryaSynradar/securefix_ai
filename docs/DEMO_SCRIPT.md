@@ -16,7 +16,7 @@ Show the diagram in `docs/PROJECT_ARCHITECTURE.md`. Key points:
 - The Fix Agent proposes a minimal change.
 - Eight deterministic checks. Local tests run first, then GitHub runs a real CodeQL rescan.
 - The Review Agent then reviews the validated change independently.
-- Max 3 attempts with feedback, draft PR only, never merges.
+- Max 3 attempts with feedback, one shared `autofix` branch and draft PR, never merges.
 
 ## 3. Alerts (30 s)
 ```powershell

@@ -64,11 +64,12 @@ Overall:
 
 | # | Criterion | Enforced by |
 |---|---|---|
-| G1 | Each attempt uses a new branch `securefix/alert-{n}-a{attempt}-{run}` created from the alert commit | `branch_name()`, `commit_to_new_branch()` |
+| G1 | Every attempt is committed to the shared `autofix` branch, and unaccepted attempts are reversed without force-pushing | `commit_to_branch()`, `restore_branch()`, `tests/test_autofix_branch.py` |
 | G2 | PR is created only after `overall == PASSED` and review `ACCEPTED` | `Orchestrator._create_pr`, `test_review_human_or_error_blocks_pr` |
 | G3 | PR is always a draft | `create_draft_pull` sends `draft: true`; `PullRequestInfo.draft` is `Literal[True]` |
 | G4 | No merge, no alert dismissal | no such calls exist in `github/client.py` |
 | G5 | PR body includes triage, fix explanation, all 8 check results and the review | `build_pr_body()` |
+| G6 | Accepted fixes stack in one shared draft PR | `append_pr_body()`, `test_second_fix_joins_the_open_draft_pr` |
 
 ## 4b. Dashboard
 

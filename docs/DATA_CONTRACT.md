@@ -24,7 +24,7 @@ schemas are out of date.
 | `run_id` | string | yes | generated per CLI run (UUID) |
 | `repo` | `owner/name` | yes | CLI `--repo` |
 | `base_ref` | string | yes | alert `most_recent_instance.ref` |
-| `commit_sha` | string | yes | alert `most_recent_instance.commit_sha` |
+| `commit_sha` | string | yes | alert `most_recent_instance.commit_sha`, or the `autofix` head when stacking on earlier fixes |
 | `alert.number` | int >= 1 | yes | alert `number` |
 | `alert.rule_id` | string | yes | `rule.id` |
 | `alert.rule_description` | string | no | `rule.description` |
@@ -89,7 +89,7 @@ cannot_fix_reason}`. The Fix Agent validates that internal shape and converts th
 | Field | Type | Notes |
 |---|---|---|
 | `alert_number`, `attempt` | int | |
-| `branch`, `commit_sha` | string or null | set once the fix is pushed; cleared if the push fails |
+| `branch`, `commit_sha` | string or null | shared `autofix` branch and this attempt's commit, set once pushed; cleared if the push fails. An unaccepted commit is later reversed on that branch |
 | `overall` | `PASSED / FAILED / ERROR` | from `compute_overall()` |
 | `checks[]` | `{name, status, details, duration_s}` | always all 8 names, in order |
 | `new_alerts[]` | `{number, rule_id, security_severity_level, path, line}` | from `no_new_alerts` |

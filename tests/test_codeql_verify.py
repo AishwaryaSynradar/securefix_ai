@@ -68,6 +68,12 @@ def test_wait_failed_workflow_is_error():
     assert result.status is CheckStatus.ERROR
 
 
+def test_wait_ignores_runs_on_other_branches():
+    runs = [{"id": 9, "name": "CodeQL", "status": "completed", "conclusion": "failure", "head_branch": "main"}]
+    client = FakeClient(analyses_seq=[[{"id": 5, "commit_sha": SHA}]], runs=runs)
+    assert verifier(client).wait_for_analysis("o/r", BRANCH, SHA).status is CheckStatus.PASSED
+
+
 def test_wait_api_error_is_error():
     assert verifier(FakeClient(error=True)).wait_for_analysis("o/r", BRANCH, SHA).status is CheckStatus.ERROR
 

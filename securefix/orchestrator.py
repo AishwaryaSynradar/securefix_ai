@@ -38,6 +38,11 @@ from securefix.schemas import (
     ValidationReport,  # validation result
     utcnow,  # current UTC time
 )
+# Records an accepted fix in the pull request.
+from securefix.validation.runner import accepted_marker
+
+# Start of that marker.
+MARKER = "<!-- securefix-accepted "
 
 
 # Interface for the Review Agent (lets tests pass a fake).
@@ -60,11 +65,20 @@ class ValidatorLike(Protocol):
     # Run the 8 checks on a proposal.
     def validate(self, ctx: AlertContext, triage: TriageResult, proposal: FixProposal) -> ValidationReport: ...
 
+    # Restore the shared branch to before a pushed attempt.
+    def undo(self, ctx: AlertContext, sha: str) -> str: ...
+
 
 # Interface for the part of the GitHub client that opens PRs.
 class PullRequestClient(Protocol):
     # Open a draft PR and return GitHub's response.
     def create_draft_pull(self, repo: str, head: str, base: str, title: str, body: str) -> dict: ...
+
+    # Open PR between two branches, if any.
+    def find_open_pull(self, repo: str, head: str, base: str) -> dict | None: ...
+
+    # Rewrite a PR's title and body.
+    def update_pull(self, repo: str, number: int, title: str, body: str) -> dict: ...
 
 
 # Data passed between graph nodes; total=False means every key is optional.
@@ -103,6 +117,10 @@ class Orchestrator:
         self.max_attempts = min(max_attempts, 3)
         # Compiled LangGraph.
         self.graph = self._build_graph()
+        # Pushed commit that has not been accepted into a PR yet.
+        self._pushed: str | None = None
+        # Set when the shared branch could not be restored.
+        self.stopped = ""
 
     # ------------------------------------------------------------------ graph
 
@@ -147,8 +165,14 @@ class Orchestrator:
         token = repair_hook.set(lambda error: self._trace(ctx, "repair", error=error))
         try:
             state: State = self.graph.invoke({"ctx": ctx, "attempts": []}, {"recursion_limit": 50})
+        except BaseException:
+            self._pushed = self._pushed or getattr(self.validator, "pending", None)
+            self._undo(ctx, {})
+            raise
         finally:
             repair_hook.reset(token)
+        if self._pushed:
+            state.update(self._undo(ctx, {}))
         # Build the record from the final state.
         record = RemediationRecord(
             run_id=ctx.run_id,  # run id
@@ -170,6 +194,22 @@ class Orchestrator:
         path.write_text(record.model_dump_json(indent=2), encoding="utf-8")
         # Return it to the caller.
         return record
+
+    # Undo the pushed attempt, or stop the whole run when that fails.
+    def _undo(self, ctx: AlertContext, update: State) -> State:
+        sha, self._pushed = self._pushed, None
+        if not sha:
+            return update
+        try:
+            restored = self.validator.undo(ctx, sha)
+        except Exception as exc:
+            branch = getattr(self.validator, "branch", "autofix")
+            self.stopped = f"{branch} holds an unaccepted change ({sha[:7]}) because undoing it failed: {exc}"
+            self._trace(ctx, "undo_failed", commit_sha=sha, error=str(exc))
+            update.update(final_status=FinalStatus.NEEDS_HUMAN_REVIEW, status_reason=self.stopped)
+            return update
+        self._trace(ctx, "undo", commit_sha=sha, restored=restored)
+        return update
 
     # ------------------------------------------------------------------ nodes
 
@@ -262,7 +302,10 @@ class Orchestrator:
         # Mark the stage as running for progress views.
         self._trace(ctx, "begin", stage="validate", attempt=current.fix_proposal.attempt)
         # Run all checks.
+        if hasattr(self.validator, "pending"):
+            self.validator.pending = None
         report = self.validator.validate(ctx, triage, current.fix_proposal)
+        self._pushed = report.commit_sha if report.branch else None
         # Trace the outcome and each check's status.
         self._trace(ctx, "validate", attempt=report.attempt, overall=report.overall.value,
                     checks={c.name.value: c.status.value for c in report.checks})
@@ -285,6 +328,9 @@ class Orchestrator:
             # Finish as FAILED.
             update.update(final_status=FinalStatus.FAILED,
                           status_reason=f"Validation failed on all {self.max_attempts} attempts; last: {failed}")
+        # Leave no rejected change on the shared branch.
+        if report.overall is not ValidationOutcome.PASSED:
+            return self._undo(ctx, update)
         # Otherwise final_status stays unset: the router picks review (passed) or retry (failed).
         return update
 
@@ -312,7 +358,8 @@ class Orchestrator:
             # Trace the error.
             self._trace(ctx, "review_error", attempt=fix.attempt, error=str(exc))
             # Send to a human.
-            return {"final_status": FinalStatus.NEEDS_HUMAN_REVIEW, "status_reason": f"Post-fix review error: {exc}"}
+            return self._undo(ctx, {"final_status": FinalStatus.NEEDS_HUMAN_REVIEW,
+                                    "status_reason": f"Post-fix review error: {exc}"})
         # Trace the decision.
         self._trace(ctx, "review", attempt=fix.attempt, decision=review.decision.value,
                     confidence=review.confidence)
@@ -328,6 +375,9 @@ class Orchestrator:
             update.update(final_status=FinalStatus.FAILED,
                           status_reason=f"Review Agent rejected attempt {fix.attempt} of {self.max_attempts}: "
                                         f"{review.summary}")
+        # A change that was not accepted is taken off the shared branch.
+        if review.decision is not ReviewDecision.ACCEPTED:
+            return self._undo(ctx, update)
         # Return the update.
         return update
 
@@ -352,17 +402,32 @@ class Orchestrator:
         # PR title.
         title = f"[SecureFix] Fix {ctx.alert.rule_id} in {ctx.alert.location.path} (alert #{ctx.alert.number})"
         # Call GitHub.
+        body = build_pr_body(ctx, triage, attempts)
         try:
-            # Open the draft PR from the autofix branch to the base branch.
-            pr = self.pr_client.create_draft_pull(ctx.repo, report.branch, base, title,
-                                                  build_pr_body(ctx, triage, attempts))
+            pr = self.pr_client.find_open_pull(ctx.repo, report.branch, base)
+            if pr is None:
+                # Open the draft PR from the autofix branch to the base branch.
+                pr = self.pr_client.create_draft_pull(ctx.repo, report.branch, base, title, body)
+                done = "draft PR opened"
+            else:
+                if not pr.get("draft"):
+                    raise GitHubError(f"pull request #{pr['number']} is not a draft")
+                # Add this fix to the shared draft PR.
+                merged = append_pr_body(pr.get("body") or "", ctx, body)
+                count = merged.count(MARKER)
+                pr = self.pr_client.update_pull(ctx.repo, pr["number"], f"[SecureFix] Fix {count} CodeQL alerts",
+                                                merged)
+                done = "added to the open draft PR"
         # GitHub refused.
         except GitHubError as exc:
             # Trace the error.
             self._trace(ctx, "pr_error", error=str(exc))
-            # The branch is valid, so a human can open the PR manually.
-            return {"final_status": FinalStatus.NEEDS_HUMAN_REVIEW,
-                    "status_reason": f"Validated branch {report.branch} is ready but PR creation failed: {exc}"}
+            return self._undo(ctx, {"final_status": FinalStatus.NEEDS_HUMAN_REVIEW,
+                                    "status_reason": f"PR creation failed and the change was undone: {exc}"})
+        # The commit stays on the shared branch.
+        self._pushed = None
+        if hasattr(self.validator, "pending"):
+            self.validator.pending = None
         # PR details (draft is always True).
         info = PullRequestInfo(url=pr["html_url"], number=pr["number"], draft=True)
         # Trace the PR URL.
@@ -370,7 +435,7 @@ class Orchestrator:
         # Finish as PR_CREATED.
         return {"pr": info, "final_status": FinalStatus.PR_CREATED,
                 "status_reason": f"All validation checks passed and review accepted attempt {report.attempt}; "
-                                 "draft PR opened."}
+                                 f"{done}."}
 
     # ---------------------------------------------------------------- routing
 
@@ -453,6 +518,9 @@ def build_pr_body(ctx: AlertContext, triage: TriageResult, attempts: list[Attemp
     # PR body sections: warning, alert, triage, fix explanation, validation table, run id.
     return f"""> Draft PR opened by SecureFix AI. A human must review it. SecureFix never merges.
 
+{accepted_marker(ctx.alert.number, final.validation_report.commit_sha)}
+# Alert #{ctx.alert.number}: {ctx.alert.rule_id}
+
 ## Alert
 - **Rule:** `{ctx.alert.rule_id}` ({cwe}), severity {severity}
 - **Location:** `{ctx.alert.location.path}:{ctx.alert.location.start_line}`
@@ -483,3 +551,12 @@ def build_pr_body(ctx: AlertContext, triage: TriageResult, attempts: list[Attemp
 
 Run `{ctx.run_id}`.
 """
+
+
+# Add another accepted fix to the shared pull request.
+def append_pr_body(existing: str, ctx: AlertContext, body: str) -> str:
+    section = body[body.index(MARKER):]
+    merged = f"{existing.rstrip()}\n\n---\n\n{section}"
+    if len(merged) > 65_000:
+        raise GitHubError(f"the shared pull request has no room to describe alert #{ctx.alert.number}")
+    return merged

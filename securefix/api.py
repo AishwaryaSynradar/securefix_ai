@@ -52,7 +52,7 @@ STEPS = [
     # Step 5: post-fix Review Agent.
     ("review", "Review the fix", "The Review Agent checks the changed code and the test results."),
     # Step 6: draft PR.
-    ("create_pr", "Open draft PR", "Opens a draft pull request for a person to review."),
+    ("create_pr", "Open draft PR", "Opens the shared draft pull request, or adds this fix to it."),
 ]
 # Trace event that finishes each orchestrator stage.
 _DONE_EVENT = {"triage": "triage", "fix": "fix", "validate": "validate", "review": "review", "create_pr": "pr"}

@@ -28,6 +28,9 @@ VULNERABLE = 'query = f"SELECT'
 class SimulatedGitHub:
     def __init__(self):
         self.branches = {}
+        self.heads = {}
+        self.trees = {}
+        self.restores = []
         self.prs = []
 
     def download_tree(self, repo, sha, dest):
@@ -35,13 +38,32 @@ class SimulatedGitHub:
                         ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
         return dest
 
-    def commit_to_new_branch(self, repo, base_sha, branch, files, message):
-        self.branches[branch] = files
-        return f"{len(self.branches):040d}"
+    def _commit(self, branch, base_sha, files):
+        assert self.heads.get(branch, base_sha) == base_sha
+        sha = f"{len(self.trees) + 1:040d}"
+        self.trees[sha] = self.branches[branch] = files
+        self.heads[branch] = sha
+        return sha
+
+    def commit_to_branch(self, repo, base_sha, branch, files, message):
+        return self._commit(branch, base_sha, {**self.trees.get(base_sha, {}), **files})
+
+    def restore_branch(self, repo, branch, head_sha, source_sha, message):
+        self.restores.append(head_sha)
+        return self._commit(branch, head_sha, dict(self.trees.get(source_sha, {})))
 
     def create_draft_pull(self, repo, head, base, title, body):
-        self.prs.append({"head": head, "base": base, "title": title, "body": body})
-        return {"html_url": f"https://github.com/{repo}/pull/{len(self.prs)}", "number": len(self.prs)}
+        number = len(self.prs) + 1
+        self.prs.append({"head": head, "base": base, "title": title, "body": body, "draft": True, "number": number,
+                         "html_url": f"https://github.com/{repo}/pull/{number}"})
+        return self.prs[-1]
+
+    def find_open_pull(self, repo, head, base):
+        return next((p for p in self.prs if p["head"] == head and p["base"] == base), None)
+
+    def update_pull(self, repo, number, title, body):
+        self.prs[number - 1].update(title=title, body=body)
+        return self.prs[number - 1]
 
 
 class SimulatedCodeQL:
@@ -92,8 +114,10 @@ def test_e2e_retry_after_ineffective_fix(tmp_path, alert_context):
 
     assert record.final_status is FinalStatus.PR_CREATED
     assert len(record.attempts) == 2
-    assert len(gh.branches) == 2 and len(gh.prs) == 1
+    assert list(gh.branches) == ["autofix"] and len(gh.prs) == 1
     first = record.attempts[0].validation_report
+    assert gh.restores == [first.commit_sha]
+    assert "conn.execute(query, (name,))" in gh.branches["autofix"]["app/db.py"]
     assert {c.name: c.status for c in first.checks}[CheckName.ALERT_RESOLVED] is CheckStatus.FAILED
     retry_prompt = json.loads(llm_fix.calls[1]["user"])
     assert retry_prompt["previous_attempts"][0]["failed_checks"][0]["name"] == "alert_resolved"

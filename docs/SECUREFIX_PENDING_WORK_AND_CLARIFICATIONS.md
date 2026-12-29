@@ -497,3 +497,10 @@ Recorded in `runs/eval-v2-20261229-123507/` with `evals/run_eval.py`. Model `gpt
 - Production and optional items in section J remain future scope, apart from the environment allowlist and per-alert error isolation done here.
 - Recognition of product and compatibility decisions needs further work.
 - SecureFix is a hackathon demonstration and is not production ready.
+
+### K5. Shared autofix branch
+
+Earlier sections describe one branch per attempt. SecureFix now commits every attempt to `autofix`, reverses
+unaccepted ones with a restore commit and collects accepted fixes in one draft PR. The target workflow was
+updated to scan pushes to `autofix`, and analysis `2505904136` for commit `1aa0992` was found by SecureFix.
+`pytest -q` 223 passed. Stacking fixes end to end on the live repository has not been run.

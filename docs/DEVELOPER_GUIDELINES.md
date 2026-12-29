@@ -22,6 +22,7 @@ Fill in `.env`:
 | `GITHUB_TOKEN` | Token with contents write, pull requests write, actions read, code scanning alerts read |
 | `TARGET_REPO` | Repository to scan, e.g. `dSahilP/random-repo-test-code-scan` |
 | `TARGET_REF` | Branch to read alerts from, e.g. `refs/heads/main` |
+| `SECUREFIX_AUTOFIX_BRANCH` | Shared branch for fixes, default `autofix` |
 
 Never commit `.env`. It is in `.gitignore`.
 
