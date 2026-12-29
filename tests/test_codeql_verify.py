@@ -95,3 +95,26 @@ def test_new_low_or_quality_alert_ignored():
     result, new = verifier(client).check_no_new_alerts("o/r", "refs/heads/main", BRANCH)
     assert result.status is CheckStatus.PASSED
     assert new == []
+
+
+def test_codeql_api_errors_are_errors():
+    class Down(FakeClient):
+        def list_alert_instances(self, repo, number, ref=None):
+            raise GitHubError("boom", 500)
+
+        def list_alerts(self, repo, state=None, ref=None):
+            raise GitHubError("boom", 500)
+
+    v = verifier(Down())
+    assert v.check_alert_resolved("o/r", 1, BRANCH).status is CheckStatus.ERROR
+    assert v.check_no_new_alerts("o/r", "refs/heads/main", BRANCH)[0].status is CheckStatus.ERROR
+
+
+def test_unknown_severity_is_error():
+    client = FakeClient(branch_alerts=[alert(5, level="severe")])
+    assert verifier(client).check_no_new_alerts("o/r", "refs/heads/main", BRANCH)[0].status is CheckStatus.ERROR
+
+
+def test_missing_instance_counts_as_resolved():
+    result = verifier(FakeClient()).check_alert_resolved("o/r", 1, BRANCH)
+    assert result.status is CheckStatus.PASSED and "not present" in result.details

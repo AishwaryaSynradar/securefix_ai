@@ -1,7 +1,7 @@
 """Sandbox checks: apply diff, compile, Ruff and regression tests.
 
-`DockerExecutor` is the real sandbox (fresh container, no network except for the dependency
-install step). `LocalExecutor` runs the same commands on the host and is for development only.
+`LocalExecutor` runs commands on this machine with the current user's permissions.
+Use it only with trusted repositories. GitHub's CodeQL then verifies the pushed fix.
 """
 
 # Allow modern type hints on older Python versions.
@@ -9,15 +9,15 @@ from __future__ import annotations
 
 # Parse Ruff's JSON output.
 import json
-# Read the current user id on Linux/macOS for Docker file ownership.
+# Read the host environment.
 import os
-# Recognize secret environment variables.
+# Recognise names of credentials.
 import re
-# Find executables (docker, git) on PATH.
+# Find executables (git) on PATH.
 import shutil
 # Run external commands.
 import subprocess
-# Path to the current Python interpreter (local mode).
+# Path to the current Python interpreter.
 import sys
 # Measure how long each check takes.
 import time
@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 # Count Ruff violations per (file, rule).
 from collections import Counter
 # Simple container for test counts.
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 # Filesystem paths.
 from pathlib import Path
 # Describe the executor interface.
@@ -34,29 +34,43 @@ from typing import Protocol
 
 # Contracts used for input and output.
 from securefix.schemas import CheckName, CheckResult, CheckStatus, FixProposal
-# Reuse the diff parser to find changed files.
-from securefix.validation.policy import parse_unified_diff
+# Reuse the diff parser and the removed-definition check.
+from securefix.validation.policy import parse_unified_diff, removed_definitions, with_crlf
 
-# Folder inside the workspace for SecureFix files (diff, reports, dependencies).
+# Folder inside the workspace for SecureFix files (diff and reports).
 STATE_DIR = ".securefix"
-# Where target-repo dependencies are installed in Docker mode.
-DEPS_DIR = f"{STATE_DIR}/deps"
-# Git command that does not complain about folder ownership inside containers.
-# core.autocrlf=false stops Git on Windows from rewriting line endings while applying a fix.
-GIT = ["git", "-c", "safe.directory=*", "-c", "core.autocrlf=false"]
-# Names of environment variables that hold credentials.
-SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY", re.I)
+# Git command that ignores folder ownership and leaves line endings alone.
+GIT = ["git", "-c", "safe.directory=*", "-c", "core.autocrlf=false", "-c", "core.eol=lf"]
+# Order of the sandbox checks.
+STAGES = (CheckName.SANDBOX_APPLY, CheckName.COMPILE, CheckName.RUFF, CheckName.TESTS)
+
+# The only host variables a sandbox command may receive.
+WINDOWS_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP",
+               "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "NUMBER_OF_PROCESSORS",
+               "PROCESSOR_ARCHITECTURE")
+LINUX_ENV = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TZ")
+# Names that look like credentials.
+_SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH", re.I)
 
 
-# Environment for code from the target repository: the host environment without credentials.
-def safe_env() -> dict[str, str]:
-    # Keep everything except variables whose name marks them as secret.
-    return {name: value for name, value in os.environ.items() if not SECRET_NAME.search(name)}
+# Build the child environment from an explicit allowlist.
+def sandbox_env(environ=None, windows: bool | None = None) -> dict[str, str]:
+    environ = os.environ if environ is None else environ
+    windows = os.name == "nt" if windows is None else windows
+    # Windows variable names are case-insensitive.
+    source = {(k.upper() if windows else k): v for k, v in environ.items()}
+    # Values of credentials present on the host.
+    secrets = [v for k, v in source.items() if _SECRET_NAME.search(k) and len(v) >= 8]
+    env = {name: source[name] for name in (WINDOWS_ENV if windows else LINUX_ENV)
+           if name in source and not any(secret in source[name] for secret in secrets)}
+    # Keep bytecode out of the workspace.
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
 
 
 # Interface for "something that runs a command in the workspace".
 class Executor(Protocol):
-    # Short name: "docker" or "local".
+    # Short name.
     name: str
 
     # Return (True, "") if usable, otherwise (False, reason).
@@ -66,54 +80,9 @@ class Executor(Protocol):
     def run(self, cmd: list[str], workdir: Path, network: bool, timeout_s: int) -> subprocess.CompletedProcess: ...
 
 
-# Real sandbox: each command runs in a fresh Docker container.
-class DockerExecutor:
-    # Executor name.
-    name = "docker"
-
-    # Remember which image to use.
-    def __init__(self, image: str):
-        # Image built from docker/sandbox.Dockerfile.
-        self.image = image
-
-    # Check that Docker is installed, running and has the image.
-    def available(self) -> tuple[bool, str]:
-        # Docker CLI not on PATH.
-        if not shutil.which("docker"):
-            # Not usable.
-            return False, "docker executable not found"
-        # Ask Docker for the image; fails if the daemon is down or the image is missing.
-        proc = subprocess.run(["docker", "image", "inspect", self.image], capture_output=True, text=True)
-        # Inspect failed.
-        if proc.returncode != 0:
-            # Not usable, with Docker's error message.
-            return False, f"docker daemon unreachable or image {self.image} missing: {proc.stderr.strip()[:200]}"
-        # Ready to use.
-        return True, ""
-
-    # Run one command in a new container with the workspace mounted at /work.
-    def run(self, cmd, workdir, network, timeout_s):
-        # Base docker command: remove container after use, mount workspace, limit memory and CPU.
-        docker = ["docker", "run", "--rm", "-v", f"{workdir.resolve()}:/work", "-w", "/work",
-                  # Make installed dependencies importable; cap resources.
-                  "-e", f"PYTHONPATH=/work/{DEPS_DIR}:/work", "--memory", "1g", "--cpus", "1"]
-        # On Linux/macOS run as the host user so created files are not owned by root.
-        if hasattr(os, "getuid"):
-            # Same user and group ids as the host.
-            docker += ["--user", f"{os.getuid()}:{os.getgid()}"]
-        # No network unless this step explicitly needs it (only dependency install).
-        if not network:
-            # Disable networking.
-            docker += ["--network", "none"]
-        # Run the container and capture its output.
-        return subprocess.run(docker + [self.image, *cmd], capture_output=True, text=True, encoding="utf-8",
-                              # Unreadable bytes must not crash the check.
-                              errors="replace", timeout=timeout_s)
-
-
-# Development fallback: runs the same commands directly on this machine.
+# Runs sandbox commands directly on this machine.
 class LocalExecutor:
-    """Development fallback without isolation. Never use against untrusted repositories."""
+    """Runs target code as the current user. Use only with trusted repositories."""
 
     # Executor name.
     name = "local"
@@ -132,7 +101,7 @@ class LocalExecutor:
         # Run the command and capture its output.
         return subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               # Target code must never see the GitHub token or the OpenAI key.
-                              env=safe_env(), timeout=timeout_s)
+                              env=sandbox_env(), timeout=timeout_s)
 
 
 # Test totals from one pytest run.
@@ -141,6 +110,7 @@ class TestCounts:
     total: int  # tests collected
     passed: int  # tests passed
     failed: int  # failures + errors
+    outcomes: dict[str, str] = field(default_factory=dict)  # "class::name" -> passed/failed/error/skipped
 
 
 # Combined stdout + stderr of a process, trimmed to the last `limit` characters.
@@ -167,15 +137,25 @@ def _parse_junit(path: Path) -> TestCounts | None:
     failed = sum(int(s.get("failures", 0)) + int(s.get("errors", 0)) for s in suites)
     # Skipped tests.
     skipped = sum(int(s.get("skipped", 0)) for s in suites)
+    # Outcome of each individual test.
+    outcomes: dict[str, str] = {}
+    for case in root.iter("testcase"):
+        key = f"{case.get('classname', '')}::{case.get('name', '')}"
+        tags = {child.tag for child in case}
+        result = next((r for tag, r in (("error", "error"), ("failure", "failed"), ("skipped", "skipped"))
+                       if tag in tags), "passed")
+        # A teardown error can repeat a test; keep the worst outcome.
+        if outcomes.get(key, "passed") == "passed":
+            outcomes[key] = result
     # Passed = total minus failed minus skipped.
-    return TestCounts(total=total, passed=total - failed - skipped, failed=failed)
+    return TestCounts(total=total, passed=total - failed - skipped, failed=failed, outcomes=outcomes)
 
 
 # Runs checks 2-5 (sandbox_apply, compile, ruff, tests) for one fix.
 class Sandbox:
-    # Choose the executor (Docker or local) and a per-command timeout.
+    # Choose the executor and a per-command timeout.
     def __init__(self, executor: Executor, timeout_s: int = 600):
-        # Docker or local executor.
+        # Executor used for every command.
         self.executor = executor
         # Max seconds per command.
         self.timeout_s = timeout_s
@@ -185,7 +165,7 @@ class Sandbox:
         """Run sandbox_apply, compile, ruff, tests in order; stop at the first FAILED/ERROR."""
         # Make sure the executor can run.
         ok, why = self.executor.available()
-        # Docker missing/down: infrastructure error, not the fix's fault.
+        # Missing tools: infrastructure error, not the fix's fault.
         if not ok:
             # ERROR routes the alert to human review without using an attempt.
             return [CheckResult(name=CheckName.SANDBOX_APPLY, status=CheckStatus.ERROR,
@@ -195,22 +175,33 @@ class Sandbox:
         state = workspace / STATE_DIR
         # Create it if needed.
         state.mkdir(exist_ok=True)
-        # Save the diff with Unix line endings so `git apply` can read it.
-        (state / "fix.diff").write_text(proposal.unified_diff, encoding="utf-8", newline="\n")
         # Files touched by the diff.
         changed = [c.path for c in parse_unified_diff(proposal.unified_diff)]
+        # Match each file's own line endings.
+        crlf = set()
+        for p in changed:
+            raw = (workspace / p).read_bytes() if (workspace / p).is_file() else b""
+            if b"\r\n" in raw and raw.count(b"\n") == raw.count(b"\r\n"):
+                crlf.add(p)
+        (state / "fix.diff").write_bytes(with_crlf(proposal.unified_diff, crlf).encode("utf-8"))
         # Python files among them (compile and Ruff only apply to these).
         py_files = [p for p in changed if p.endswith(".py")]
 
+        # Results collected so far, kept even after a timeout.
+        results: list[CheckResult] = []
         # A command that runs too long becomes an infrastructure error.
         try:
             # Run all checks.
-            return self._run(workspace, changed, py_files)
+            self._run(workspace, py_files, results)
         # Some command exceeded the timeout.
         except subprocess.TimeoutExpired as exc:
+            # The first unfinished stage is the one that timed out.
+            done = {r.name for r in results}
+            stage = next((s for s in STAGES if s not in done), CheckName.TESTS)
             # ERROR routes the alert to human review.
-            return [CheckResult(name=CheckName.SANDBOX_APPLY, status=CheckStatus.ERROR,
-                                details=f"sandbox timeout after {self.timeout_s}s: {exc.cmd}")]
+            results.append(CheckResult(name=stage, status=CheckStatus.ERROR,
+                                       details=f"sandbox timeout after {self.timeout_s}s: {exc.cmd}"))
+        return results
 
     # Run one command through the executor.
     def _exec(self, workspace: Path, cmd: list[str], network: bool = False) -> subprocess.CompletedProcess:
@@ -218,35 +209,30 @@ class Sandbox:
         return self.executor.run(cmd, workspace, network, self.timeout_s)
 
     # The actual check sequence.
-    def _run(self, ws: Path, changed: list[str], py_files: list[str]) -> list[CheckResult]:
-        # Results collected so far.
-        results: list[CheckResult] = []
-
-        # Setup (not a check): dependencies and an isolated git index for `git apply`.
+    def _run(self, ws: Path, py_files: list[str], results: list[CheckResult]) -> list[CheckResult]:
+        # Setup (not a check): an isolated git index for `git apply`.
         t0 = time.monotonic()
-        # In Docker the container is empty, so install the target repo's dependencies first.
-        if self.executor.name == "docker" and (ws / "requirements.txt").exists():
-            # pip install into .securefix/deps (the only step with network access).
-            proc = self._exec(ws, ["python", "-m", "pip", "install", "-q", "-r", "requirements.txt",
-                                   "--target", DEPS_DIR], network=True)
-            # Install failed.
-            if proc.returncode != 0:
-                # Infrastructure error.
-                return [CheckResult(name=CheckName.SANDBOX_APPLY, status=CheckStatus.ERROR,
-                                    details=f"dependency install failed: {_output(proc)}")]
         # Make the workspace its own git repo so `git apply` uses paths relative to it.
         if not (ws / ".git").exists():
             # Create an empty repo.
             self._exec(ws, [*GIT, "init", "-q"])
 
+        # Source before the fix, for the removed-definition check.
+        originals = {p: (ws / p).read_bytes() for p in py_files if (ws / p).is_file()}
         # Ruff violations BEFORE the fix (only files that exist at base).
         base_ruff = self._ruff(ws, [p for p in py_files if (ws / p).exists()])
         # Test results BEFORE the fix.
         base_tests = self._pytest(ws, "base.xml")
 
         # 1. Apply (-C1: at least 1 context line must match on each side; LLMs often get outer context wrong).
-        # Apply the diff, keeping the line endings of Windows (CRLF) files.
-        check = self._apply(ws, changed)
+        apply = [*GIT, "apply", "-C1", "--whitespace=nowarn"]
+        # Dry run first.
+        check = self._exec(ws, [*apply, "--check", f"{STATE_DIR}/fix.diff"])
+        # Dry run worked, so apply for real.
+        if check.returncode == 0:
+            # Apply the diff to the files.
+            check = self._exec(ws, [*apply, f"{STATE_DIR}/fix.diff"])
+        # Record the sandbox_apply result.
         results.append(self._result(CheckName.SANDBOX_APPLY, check.returncode == 0, t0,
                                     # Success message.
                                     "diff applied cleanly" if check.returncode == 0
@@ -273,6 +259,14 @@ class Sandbox:
             if proc.returncode != 0:
                 # Later checks are pointless.
                 return results
+            # Functions, classes or routes the fix deleted.
+            t1 = time.monotonic()
+            removed = [f"{p}: {d}" for p, src in originals.items()
+                       for d in removed_definitions(src, (ws / p).read_bytes())]
+            if removed:
+                # Replaces the earlier policy result in the runner.
+                results.append(self._result(CheckName.POLICY, False, t1, "fix removes: " + "; ".join(removed)))
+                return results
         # No Python files changed.
         else:
             # Record SKIPPED (the overall result will not be PASSED; Python-only scope).
@@ -284,12 +278,13 @@ class Sandbox:
         # Only Python files are linted.
         if py_files:
             # Ruff violations AFTER the fix.
-            after_ruff = self._ruff(ws, py_files)
+            details: dict[tuple[str, str], list[str]] = {}
+            after_ruff = self._ruff(ws, py_files, details)
             # Ruff did not return parseable output.
             if base_ruff is None or after_ruff is None:
                 # Infrastructure error.
                 results.append(CheckResult(name=CheckName.RUFF, status=CheckStatus.ERROR,
-                                           details="ruff did not produce JSON output",
+                                           details="ruff failed to run or did not produce valid JSON output",
                                            duration_s=round(time.monotonic() - t0, 2)))
                 # Stop here.
                 return results
@@ -301,8 +296,9 @@ class Sandbox:
                 CheckName.RUFF, not new, t0,
                 # Success message.
                 "no new violations" if not new
-                # Failure message listing file, rule and count.
-                else "new violations: " + ", ".join(f"{f} {code} x{n}" for (f, code), n in new.items())))
+                # Failure message listing file, rule, count, line and message.
+                else "new violations: " + ", ".join(f"{f} {code} x{n} ({'; '.join(details.get((f, code), [])[:3])})"
+                                                    for (f, code), n in new.items())))
             # Stop on new violations.
             if new:
                 # Later checks are skipped.
@@ -334,52 +330,26 @@ class Sandbox:
                                         f"pytest produced no report: {_output(after_proc)}"))
             # Stop here.
             return results
-        # No more failures than before and at least as many passes as before.
-        passed = after_tests.failed <= base_tests.failed and after_tests.passed >= base_tests.passed
+        # Tests that passed before and no longer do.
+        broken = [f"{name} ({after_tests.outcomes.get(name, 'missing')})"
+                  for name, outcome in base_tests.outcomes.items()
+                  if outcome == "passed" and after_tests.outcomes.get(name) != "passed"]
+        # No regressions per test and overall.
+        passed = (not broken and after_tests.failed <= base_tests.failed
+                  and after_tests.passed >= base_tests.passed)
         # Before/after summary.
         summary = (f"{after_tests.passed} passed, {after_tests.failed} failed "
                    f"(base: {base_tests.passed} passed, {base_tests.failed} failed)")
+        if broken:
+            summary += f"; no longer passing: {', '.join(broken[:10])}"
         # Record the tests result (include pytest output on failure for the Fix Agent).
         results.append(self._result(CheckName.TESTS, passed, t0,
                                     summary if passed else f"{summary}\n{_output(after_proc)}"))
         # All sandbox checks done.
         return results
 
-    # Apply fix.diff. The diff uses LF, so pure CRLF files are converted to LF first and restored afterwards.
-    def _apply(self, ws: Path, changed: list[str]) -> subprocess.CompletedProcess:
-        # Files that use CRLF on every line.
-        crlf: list[Path] = []
-        # Look at each file the diff touches.
-        for path in (ws / name for name in changed):
-            # Current bytes (empty for a missing file).
-            data = path.read_bytes() if path.is_file() else b""
-            # Only convert when every newline is CRLF, so mixed files are never altered.
-            if data.count(b"\r\n") and data.count(b"\r\n") == data.count(b"\n"):
-                # Temporarily use LF.
-                path.write_bytes(data.replace(b"\r\n", b"\n"))
-                # Remember to restore it.
-                crlf.append(path)
-        # Restore the endings even if Git fails.
-        try:
-            # git apply command.
-            apply = [*GIT, "apply", "-C1", "--whitespace=nowarn"]
-            # Dry run first.
-            proc = self._exec(ws, [*apply, "--check", f"{STATE_DIR}/fix.diff"])
-            # Apply only when the dry run succeeds.
-            if proc.returncode == 0:
-                # Change the files.
-                proc = self._exec(ws, [*apply, f"{STATE_DIR}/fix.diff"])
-            # Result of the last command.
-            return proc
-        # Always runs.
-        finally:
-            # Put CRLF back on converted files.
-            for path in crlf:
-                # Convert every LF line ending.
-                path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-
     # Run Ruff on `files` and count violations per (file, rule); None if Ruff output is unreadable.
-    def _ruff(self, ws: Path, files: list[str]) -> Counter | None:
+    def _ruff(self, ws: Path, files: list[str], details: dict | None = None) -> Counter | None:
         # Nothing to lint.
         if not files:
             # Empty count.
@@ -387,24 +357,35 @@ class Sandbox:
         # JSON output; --exit-zero so violations do not count as a crash.
         proc = self._exec(ws, ["python", "-m", "ruff", "check", "--no-cache", "--exit-zero",
                                "--output-format", "json", *files])
+        # With --exit-zero any failure exit, or no output, is an execution error.
+        if proc.returncode != 0 or not (proc.stdout or "").strip():
+            return None
         # Parse Ruff's output.
         try:
             # List of violation objects.
-            items = json.loads(proc.stdout or "[]")
-        # Not JSON (Ruff missing or crashed).
+            items = json.loads(proc.stdout)
+        # Not JSON.
         except json.JSONDecodeError:
             # Signal "unreadable".
+            return None
+        if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("filename"), str)
+                                                  for i in items):
             return None
         # (file, rule) -> count.
         counts: Counter = Counter()
         # Count each violation.
         for item in items:
             # Absolute path from Ruff, normalised to forward slashes.
-            name = item.get("filename", "").replace("\\", "/")
-            # Map it back to the repo-relative path we passed in.
-            rel = next((f for f in files if name.endswith(f)), name)
+            name = item["filename"].replace("\\", "/")
+            # Map it back to the repo-relative path we passed in, matching whole path components.
+            rel = next((f for f in sorted(files, key=len, reverse=True) if name == f or name.endswith("/" + f)),
+                       name)
             # Rule code, or "syntax" for parse errors (which have no code).
-            counts[(rel, item.get("code") or "syntax")] += 1
+            key = (rel, item.get("code") or "syntax")
+            counts[key] += 1
+            if details is not None:
+                where = item.get("location") if isinstance(item.get("location"), dict) else {}
+                details.setdefault(key, []).append(f"line {where.get('row', '?')}: {item.get('message', '')}")
         # Return the counts.
         return counts
 

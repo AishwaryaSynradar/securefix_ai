@@ -16,7 +16,7 @@ flowchart TD
     A1 -->|"REAL_ISSUE + guidance"| A2["Agent 2: Fix Agent"]
     A2 -->|CANNOT_FIX| Failed[FAILED]
     A2 -->|"FIX_PROPOSED (diff)"| Policy[Policy check]
-    Policy --> Sandbox["Sandbox: apply, compile, Ruff, regression tests"]
+    Policy --> Sandbox["Local sandbox: apply, compile, Ruff, regression tests"]
     Sandbox --> Push["Push autofix branch"]
     Push --> Rescan["Wait for CodeQL rescan"]
     Rescan --> Verify["Original alert resolved + no new medium-or-higher alerts"]
@@ -39,15 +39,17 @@ flowchart TD
 |---|---|
 | `PR_CREATED` | All 8 checks passed and the post-fix review accepted; draft PR opened |
 | `FALSE_POSITIVE` | Review Agent cited the line that neutralizes the flow |
-| `NEEDS_HUMAN_REVIEW` | Uncertain triage or review, LLM unreachable, infrastructure error (Docker, GitHub API, CodeQL timeout) or PR creation error |
+| `NEEDS_HUMAN_REVIEW` | Uncertain triage or review, LLM unreachable, infrastructure error (sandbox tools, GitHub API, CodeQL timeout), PR creation error or an unexpected error while processing the alert |
 | `FAILED` | Fix Agent returned `CANNOT_FIX`, or validation or review turned down the last of 3 attempts |
 
 ## Rules enforced in code
 
 - Only `REAL_ISSUE` reaches the Fix Agent (`FixRequest` rejects any other verdict).
 - Validation is plain code. `compute_overall()` returns `PASSED` only if all 8 checks are `PASSED`
-  (Ruff may be `SKIPPED` only when no Python file changed). A missing check is never a pass.
+  A missing check is never a pass. Only Python changes are validated.
 - `_create_pr` refuses to open a PR unless validation `PASSED` and the review is `ACCEPTED`.
+- `reconstruct()` rebuilds the changed code, and the applied files must match it line by line before any push.
+- `ACCEPTED` needs a grounded quote from a changed line, six reasoning fields and the `tests`, `alert_resolved` and `no_new_alerts` checks.
 - Max 3 Fix Agent attempts per alert (`FixRequest.attempt` is limited to 1-3).
 - Infrastructure errors (`ERROR`) do not consume an attempt; they end as `NEEDS_HUMAN_REVIEW`.
 - PRs are always draft (`PullRequestInfo.draft` is the literal `True`). There is no merge call in the code.
@@ -63,8 +65,8 @@ flowchart TD
 | Contracts | Pydantic models + JSON Schema | `securefix/schemas.py`, `schemas/` | Shared |
 | GitHub | REST client (alerts, SARIF, tarball, commit, PR) | `securefix/github/client.py` | Sahil |
 | GitHub | AlertContext builder | `securefix/github/context.py` | Sahil |
-| Validation | Policy check | `securefix/validation/policy.py` | Sahil |
-| Validation | Sandbox (Docker / local) | `securefix/validation/sandbox.py`, `docker/sandbox.Dockerfile` | Sahil |
+| Validation | Policy check and code reconstruction | `securefix/validation/policy.py` | Sahil |
+| Validation | Local sandbox | `securefix/validation/sandbox.py` | Sahil |
 | Validation | CodeQL rescan checks | `securefix/validation/codeql_verify.py` | Sahil |
 | Validation | Check ordering + overall result | `securefix/validation/runner.py` | Sahil |
 | Entry point | CLI | `securefix/cli.py` | Aishwarya |
@@ -84,7 +86,7 @@ securefix_ai/
     prompts/            review_agent.md fix_agent.md fix_review.md
     github/             client.py context.py
     validation/         policy.py sandbox.py codeql_verify.py runner.py
-  docker/sandbox.Dockerfile
+  evals/run_eval.py     real OpenAI evaluation
   demo_target/          vulnerable Flask app + tests + CodeQL workflow
   tests/                unit tests, offline end-to-end tests, fixtures
 ```
@@ -93,26 +95,34 @@ securefix_ai/
 
 1. `policy` - allowed files, size limits, no suppression, no protected paths.
 2. `sandbox_apply` - repo downloaded at the alert commit; `git apply -C1 --check` then `git apply -C1` (at least 1 matching context line on each side).
-3. `compile` - `python -m py_compile` on changed Python files.
-4. `ruff` - `ruff check` on changed files; fails only on violations not present at base.
-5. `tests` - `pytest`; fails if fewer tests pass or more fail than at base.
+3. `compile` - `python -m py_compile` on changed Python files. Afterwards `policy` is set to `FAILED` if a function, method, class or route decorator was removed.
+4. `ruff` - `ruff check` on changed files; fails only on violations not present at base. Execution or output problems are `ERROR`.
+5. `tests` - `pytest`; fails if any test that passed at base now fails, errors, is skipped or disappears.
 6. `codeql_rescan` - commit pushed to `securefix/alert-{n}-a{attempt}-{run}`; wait for the CodeQL analysis of that commit.
 7. `alert_resolved` - the original alert has no open instance on the autofix branch.
 8. `no_new_alerts` - no alert open on the branch but not on base with security severity medium, high or critical.
 
-The first check that does not pass stops the pipeline. Later checks are recorded as `SKIPPED`.
+The first check that does not pass stops the pipeline. Later checks are recorded as `SKIPPED`. A timeout keeps
+the results collected so far and marks the timed-out check `ERROR`.
 
-## Sandbox modes
+## Local sandbox
 
-- `docker` (default): every step runs in `securefix-sandbox:latest` with `--network none`,
-  1 GB memory and 1 CPU. Only the dependency install step (`pip install -r requirements.txt --target .securefix/deps`) has network.
-- `local`: same commands on the host, no isolation. For development and tests only.
+`LocalExecutor` runs every check on the host with the current operating-system user's permissions. Use only
+trusted repositories and install their dependencies in the SecureFix environment.
+
+- `sandbox_env()` passes an allowlist of variables, one list for Windows and one for Linux, and drops any value
+  containing a secret found in the parent environment.
+- Network and filesystem access are not restricted, so target code can read `.env`.
+- Windows execution is tested. Linux handling has unit tests only and is unverified in real execution.
+- CRLF line endings and executable file modes are preserved when changes are pushed.
 
 ## Traceability
 
 For each run, `runs/{run_id}/` contains:
 - `alert-{n}.json`: the `RemediationRecord` (triage, every fix proposal, validation report and review, PR).
-- `alert-{n}.trace.jsonl`: one line per step with a timestamp, plus a `begin` line when each stage starts.
+- `alert-{n}.trace.jsonl`: one line per step with a timestamp, plus a `begin` line when each stage starts and a `repair`
+  line for each model repair round.
+- `context-{n}.json`: the `AlertContext` the agents saw.
 - `summary.json`: one line per alert, updated as each alert finishes.
 
 Every agent output records `model` and `prompt_version`.
@@ -127,7 +137,9 @@ Every agent output records `model` and `prompt_version`.
 | `GET /` | Dashboard page |
 | `GET /api/config` | Repository, attempt limit, active run |
 | `GET /api/alerts` | Open alerts with their latest status |
-| `POST /api/runs` | Start a run: `{alerts: [n], sandbox: docker or local}`, requires header `X-SecureFix: 1` |
+| `POST /api/runs` | Start a run: `{alerts: [n]}`, requires header `X-SecureFix: 1` |
 | `GET /api/runs` | Saved runs |
 | `GET /api/runs/{id}` | Per-alert step progress |
 | `GET /api/runs/{id}/alerts/{n}` | Full alert record |
+
+Returned records and trace details mask configured secrets. Malformed saved records are skipped.

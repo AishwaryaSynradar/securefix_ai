@@ -209,6 +209,22 @@ def test_agent_errors_go_to_human(tmp_path, alert_context, triage, fix_proposal)
     assert record.final_status is FinalStatus.NEEDS_HUMAN_REVIEW
 
 
+def test_repair_rounds_are_traced(tmp_path, alert_context, triage, fix_proposal):
+    from securefix.agents.base import call_with_repair
+
+    class Review(FakeReview):
+        def run(self, ctx):
+            llm = type("L", (), {"complete_json": lambda *_: {}})()
+            call_with_repair(llm, "s", "u", "m", lambda d: (_ for _ in ()).throw(ValueError("bad field")))
+            return self.result
+
+    fp = triage.model_copy(update={"verdict": TriageVerdict.NEEDS_HUMAN_REVIEW})
+    make(tmp_path, fp, FakeFix(fix_proposal), FakeValidator(), review=Review(fp))[0].run(alert_context)
+    events = [json.loads(t) for t in (tmp_path / alert_context.run_id / "alert-1.trace.jsonl").read_text()
+              .splitlines()]
+    assert [e["error"] for e in events if e["event"] == "repair"] == ["bad field"]
+
+
 def test_pr_creation_error_goes_to_human(tmp_path, alert_context, triage, fix_proposal):
     orch, _ = make(tmp_path, triage, FakeFix(fix_proposal), FakeValidator(ValidationOutcome.PASSED),
                    pr=FakePR(error=True))

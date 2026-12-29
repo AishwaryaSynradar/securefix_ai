@@ -25,11 +25,8 @@ Fill in `.env`:
 
 Never commit `.env`. It is in `.gitignore`.
 
-For the real sandbox, install Docker Desktop and build the image:
-
-```powershell
-docker build -t securefix-sandbox:latest -f docker/sandbox.Dockerfile docker
-```
+Fixes are tested locally. Install the target repository's dependencies in the same venv. Target code runs with
+your user's permissions, so only use trusted repositories.
 
 ## 2. How to run
 
@@ -38,7 +35,6 @@ securefix alerts                                   # list open CodeQL alerts in 
 securefix triage --context schemas/examples/alert_context.json   # Review Agent only
 securefix run --alert 1 2                          # full pipeline for alerts 1 and 2
 securefix run --all                                # all open alerts (max 10)
-securefix run --all --sandbox local                # dev only, no isolation
 securefix ui                                       # dashboard at http://127.0.0.1:8000
 ```
 
@@ -46,18 +42,18 @@ Results go to `runs/{run_id}/`:
 
 - `alert-{n}.json`: full record (triage, every attempt, every check, PR link)
 - `alert-{n}.trace.jsonl`: step-by-step trace
+- `context-{n}.json`: the alert context the agents saw
 - `summary.json`: one line per alert
 
 ### Running the dashboard in a browser
 
 1. Fill in `.env`, including `TARGET_REPO`. The dashboard always uses that repository.
-2. Activate the venv in the project folder and run `securefix ui`. If port 8000 is busy, use `securefix ui --port 8001`.
+2. Activate the venv in the project folder and run `securefix ui`. If port 8000 is busy, SecureFix reports it. Pick another free port, such as `securefix ui --port 8765`.
 3. Open http://127.0.0.1:8000 in your browser.
 4. Search or filter the alerts and tick the ones to fix.
-5. Choose a sandbox. Use **Local sandbox** when Docker is not installed and you trust the repository.
-6. Click **Fix N alerts** to open the progress screen.
-7. When an alert finishes, click **Open result** to see the before and after code, the checks and the draft PR link.
-8. Stop the dashboard with `Ctrl+C` in the terminal. Keep the terminal open while a run is in progress.
+5. Click **Fix N alerts** to open the progress screen.
+6. When an alert finishes, click **Open result** to see the before and after code, the checks and the draft PR link.
+7. Stop the dashboard with `Ctrl+C` in the terminal. Keep the terminal open while a run is in progress.
 
 Do not open `securefix/web/index.html` directly from disk. It needs the server started by `securefix ui`.
 Restart the server after changing `.env` or Python code.
@@ -77,6 +73,7 @@ Restart the server after changing `.env` or Python code.
 | `demo_target/` | Vulnerable demo app | Sahil |
 | `docs/` | Specs and plans | Both |
 | `tests/` | Tests for everything above | Whoever changes the code |
+| `evals/` | Real OpenAI evaluation, outside `pytest` | Aishwarya |
 
 The owner reviews changes to their area.
 
@@ -91,8 +88,9 @@ The owner reviews changes to their area.
 - **Validation is deterministic.** No AI in `securefix/validation/`.
 - **Only `REAL_ISSUE` reaches the Fix Agent.**
 - **Max 3 fix attempts**, then `FAILED`.
-- **Infrastructure errors** (Docker down, GitHub API error, CodeQL timeout) go to `NEEDS_HUMAN_REVIEW`. They do not use up an attempt.
-- **No PR unless all 8 checks pass and the review accepts.** Ruff may be `SKIPPED` only when no `.py` file changed.
+- **Infrastructure errors** (sandbox tools missing, GitHub API error, CodeQL timeout) go to `NEEDS_HUMAN_REVIEW`. They do not use up an attempt.
+- **No PR unless all 8 checks pass and the review accepts.** Changes without a Python file stop before pushing.
+- **Reconstruction is shared.** `reconstruct()` in `securefix/validation/policy.py` serves both validation and review.
 - **Review sees code and evidence only.** Do not pass the Fix Agent's explanation to it.
 - **PRs are always drafts. SecureFix never merges.** Do not add any merge call.
 
@@ -112,7 +110,7 @@ The owner reviews changes to their area.
 ### Prompts
 
 - Prompts live in `securefix/prompts/*.md`.
-- Each prompt starts with `<!-- prompt_version: X -->`. Bump the version whenever you change the text (e.g. `review-v0` to `review-v1`). The version is saved in every record so results can be traced.
+- Each prompt must contain `<!-- prompt_version: X -->`. Bump the version whenever you change the text after a release (e.g. `review-v2` to `review-v3`). The version is saved in every record so results can be traced.
 
 ### Style
 
@@ -126,7 +124,7 @@ The owner reviews changes to their area.
 Before committing:
 
 ```powershell
-ruff check securefix tests
+ruff check securefix tests evals
 pytest -q
 ```
 
@@ -136,7 +134,8 @@ Both must pass.
 
 - `pytest -q` runs everything. No API keys are needed.
 - `tests/conftest.py` has `FakeLLM` and helpers for writing agent tests without OpenAI.
-- `test_sandbox_local.py` runs the real local sandbox against `demo_target/`.
+- `test_sandbox_local.py` and `test_sandbox_parts.py` run the real local sandbox against `demo_target/`.
+- `python -m evals.run_eval --max-cost 3` evaluates the prompts against OpenAI under a spending limit.
 - `test_e2e_offline.py` runs the full pipeline with simulated GitHub and CodeQL.
 - `test_api.py` drives the dashboard API with fakes.
 - Every change needs a test, and every bug fix needs a test that reproduces the bug.

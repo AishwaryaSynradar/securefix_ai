@@ -42,7 +42,6 @@ class Settings:
     max_changed_lines: int  # policy: max added + removed lines in one fix
     codeql_timeout_s: int  # how long to wait for the CodeQL rescan
     codeql_poll_s: int  # how often to poll for the rescan
-    sandbox_image: str  # Docker image used by the sandbox
     runs_dir: Path  # where audit records are written
     workspaces_dir: Path  # where repositories are downloaded for validation
 
@@ -57,8 +56,8 @@ def load_settings() -> Settings:
         openai_api_key=os.getenv("OPENAI_API_KEY", ""),
         # Stronger model for triage by default.
         openai_model_review=os.getenv("OPENAI_MODEL_REVIEW", "gpt-4o"),
-        # Cheaper model for fixes by default.
-        openai_model_fix=os.getenv("OPENAI_MODEL_FIX", "gpt-4o-mini"),
+        # Same evaluated model for fixes by default.
+        openai_model_fix=os.getenv("OPENAI_MODEL_FIX", "gpt-4o"),
         # Empty string means "not set"; the GitHub client reports a clear error later.
         github_token=os.getenv("GITHUB_TOKEN", ""),
         # Strip a trailing slash so paths can be appended safely.
@@ -79,8 +78,6 @@ def load_settings() -> Settings:
         codeql_timeout_s=_int("SECUREFIX_CODEQL_TIMEOUT_S", 1200),
         # Poll every 20 seconds by default.
         codeql_poll_s=_int("SECUREFIX_CODEQL_POLL_S", 20),
-        # Image built from docker/sandbox.Dockerfile.
-        sandbox_image=os.getenv("SECUREFIX_SANDBOX_IMAGE", "securefix-sandbox:latest"),
         # Audit records folder.
         runs_dir=Path(os.getenv("SECUREFIX_RUNS_DIR", "runs")),
         # Downloaded repositories folder.

@@ -4,24 +4,29 @@
 from __future__ import annotations
 
 # Shared "call model + validate + one repair" helper and JSON serializer.
-from securefix.agents.base import call_with_repair, to_json, with_numbered_code
+from securefix.agents.base import call_with_repair, numbered, with_numbered_code
 # LLM interface and prompt loader.
 from securefix.llm import LLMClient, load_prompt
 # Contracts this agent reads and writes.
 from securefix.schemas import (
     AlertContext,  # input for triage
+    CheckName,  # check names
     CheckStatus,  # check status values
     FixReviewRequest,  # input for the post-fix review
     FixReviewResult,  # output of the post-fix review
     ReviewDecision,  # ACCEPTED / REJECTED / REQUIRES_HUMAN_REVIEW
+    ReviewReasoning,  # explanations behind an acceptance
     TriageResult,  # output of triage
     TriageVerdict,  # triage verdicts
     ValidationOutcome,  # overall validation result
 )
 # Diff parser, to see exactly which lines changed.
-from securefix.validation.policy import DiffError, parse_unified_diff
+from securefix.validation.policy import DiffError, diff_text, parse_unified_diff, reconstruct
 # The same rule validation uses to decide a full pass.
 from securefix.validation.runner import compute_overall
+
+# Checks an accepted fix must rely on.
+ACCEPT_CHECKS = {CheckName.TESTS, CheckName.ALERT_RESOLVED, CheckName.NO_NEW_ALERTS}
 
 
 # Decides REAL_ISSUE / FALSE_POSITIVE / NEEDS_HUMAN_REVIEW before any fix is written.
@@ -41,15 +46,29 @@ class ReviewAgent:
 
     # Triage one alert and return a TriageResult (never raises for bad model output).
     def run(self, ctx: AlertContext) -> TriageResult:
+        if not any(s.content.strip() for s in ctx.code_context):
+            return self._human_review(ctx, "insufficient context: no code available for triage")
+
         # Turn the raw model JSON into a validated TriageResult.
         def build(data: dict) -> TriageResult:
             # Fill fields the model must not decide: alert number, prompt version, model.
             data.update(alert_number=ctx.alert.number, prompt_version=self.prompt_version, model=self.model)
             # Validate against the contract (raises if invalid, which triggers a repair round).
-            return TriageResult.model_validate(data)
+            result = TriageResult.model_validate(data)
+            required = {"vulnerability_summary": result.vulnerability_summary}
+            if result.verdict is TriageVerdict.REAL_ISSUE:
+                required["exploit_scenario"] = result.exploit_scenario
+                required["remediation_guidance.strategy"] = result.remediation_guidance.strategy
+                if ctx.data_flow:
+                    required.update(source=result.source, sink=result.sink)
+            blank = [k for k, v in required.items() if not v.strip()]
+            if blank:
+                raise ValueError(f"these fields must not be empty: {blank}")
+            return result
 
-        # Ask the model with the AlertContext as JSON; allows one repair round.
-        result, error = call_with_repair(self.llm, self.system_prompt, to_json(ctx), self.model, build)
+        # Ask the model with the AlertContext and numbered code; allows one repair round.
+        result, error = call_with_repair(self.llm, self.system_prompt, with_numbered_code(ctx, ctx), self.model,
+                                         build)
         # Still invalid after the repair round.
         if result is None:
             # Safe fallback: a human decides.
@@ -145,81 +164,97 @@ class ReviewAgent:
                for o in (report.overall, compute_overall(report.checks, python_changed))):
             # Stop before calling the model.
             return human("validation did not fully pass, so the fix cannot be reviewed")
-        # Read the actual changes.
+        # Read the actual changes and rebuild the modified code.
         try:
-            # Parsed files of the diff.
             changes = parse_unified_diff(request.unified_diff)
-        # An unreadable diff cannot be judged.
+            modified = reconstruct(ctx.code_context, request.unified_diff)
         except DiffError as exc:
-            # Stop before calling the model.
-            return human(f"diff could not be read: {exc}")
+            return human(f"diff could not be applied to the original code: {exc}")
+        if sorted(request.files_changed) != sorted(c.path for c in changes):
+            return human("files_changed does not match the diff")
 
-        # Turn the raw model JSON into a validated result.
-        def build(data: dict) -> FixReviewResult:
-            # Fill code-owned fields and validate.
-            return FixReviewResult.model_validate({**data, **meta})
+        # Texts a quote may come from, per file.
+        hunks = diff_text(request.unified_diff)
+        changed = {c.path: [line for line in c.removed + c.added if line.strip()] for c in changes}
 
-        # Ask the model with the request and numbered code; allows one repair round.
-        result, error = call_with_repair(self.llm, self.review_prompt, with_numbered_code(request, ctx),
-                                         self.model, build)
-        # Still invalid after the repair round.
-        if result is None:
-            # Safe fallback.
-            return human(f"Review Agent output failed schema validation twice: {error}")
-        # Already the safest decision.
-        if result.decision is ReviewDecision.REQUIRES_HUMAN_REVIEW:
-            # Return unchanged.
-            return result
+        def locate(path: str, code: str) -> str | None:
+            quote = code.strip()
+            if not quote:
+                return None
+            originals = [s.content for s in ctx.code_context if s.path == path]
+            updated = [s.content for s in modified if s.path == path]
+            in_old = any(quote in t for t in originals)
+            in_new = any(quote in t for t in updated)
+            if in_new and not in_old:
+                return "modified"
+            if in_old and in_new:
+                return "original"
+            if any(quote in t for t in hunks.get(path, [])):
+                return "diff"
+            return "original" if in_old else "modified" if in_new else None
 
-        # Code the reviewer may quote, per file: original context plus changed lines.
-        known: dict[str, str] = {}
-        # Original code windows.
-        for snippet in ctx.code_context:
-            # Append the window.
-            known[snippet.path] = known.get(snippet.path, "") + snippet.content
-        # Removed and added lines.
-        for change in changes:
-            # Append them.
-            known[change.path] = known.get(change.path, "") + "\n".join(change.removed + change.added) + "\n"
-        # Quotes that are empty or not found in that file.
-        invented = [e.code for e in result.code_evidence
-                    if not e.code.strip() or e.code.strip() not in known.get(e.path, "")]
-        # Checks that actually passed.
+        def from_change(path: str, code: str) -> bool:
+            # At least eight non-space characters from a line the diff removed or added.
+            parts = [q.strip() for q in code.split("\n") if len("".join(q.split())) >= 8]
+            return any(q in line for q in parts for line in changed.get(path, []))
+
         passed = {c.name for c in report.checks if c.status is CheckStatus.PASSED}
-        # Cited checks that did not pass.
-        unproven = [c.value for c in result.validation_evidence if c not in passed]
 
-        # First broken rule wins.
-        reason = ""
-        # Low confidence is never allowed to decide on its own.
-        if result.confidence < self.confidence_threshold:
-            # Record it.
-            reason = f"confidence {result.confidence:.2f} below threshold {self.confidence_threshold:.2f}"
-        # Both kinds of evidence are required.
-        elif not result.code_evidence or not result.validation_evidence:
-            # Record it.
-            reason = "decision lacks code or validation evidence"
-        # Quoted code must exist.
-        elif invented:
-            # Record it.
-            reason = f"quoted code not found in the context or diff: {invented}"
-        # Cited checks must have passed.
-        elif unproven:
-            # Record it.
-            reason = f"cited checks did not pass: {unproven}"
-        # Acceptance cannot come with open problems.
-        elif result.decision is ReviewDecision.ACCEPTED and result.issues:
-            # Record it.
-            reason = "ACCEPTED while issues were listed"
-        # All rules passed.
-        if not reason:
-            # Keep the model's decision.
+        # Why this decision is not acceptable, or "".
+        def weakness(r: FixReviewResult) -> str:
+            if not r.code_evidence or not r.validation_evidence:
+                return "decision lacks code or validation evidence"
+            invented = [e.code for e in r.code_evidence if e.source is None]
+            if invented:
+                return f"quoted code not found in the original, modified code or diff: {invented}"
+            unproven = [c.value for c in r.validation_evidence if c not in passed]
+            if unproven:
+                return f"cited checks did not pass: {unproven}"
+            if any(not e.reason.strip() for e in r.code_evidence):
+                return "code evidence has no reason"
+            if r.decision is ReviewDecision.REJECTED:
+                if not any(len(i.split()) >= 4 for i in r.issues):
+                    return "REJECTED needs an issue that explains what is wrong"
+                return ""
+            if r.issues:
+                return "ACCEPTED while issues were listed"
+            missing = sorted(c.value for c in ACCEPT_CHECKS - set(r.validation_evidence))
+            if missing:
+                return f"ACCEPTED must cite validation evidence: {missing}"
+            if not any(from_change(e.path, e.code) for e in r.code_evidence):
+                return "ACCEPTED needs a meaningful code quote from a changed line"
+            given = r.reasoning.model_dump() if r.reasoning else {}
+            blank = [k for k in ReviewReasoning.model_fields if not given.get(k, "").strip()]
+            return f"ACCEPTED needs reasoning for: {blank}" if blank else ""
+
+        tried = []
+
+        def build(data: dict) -> FixReviewResult:
+            result = FixReviewResult.model_validate({**data, **meta})
+            evidence = [e.model_copy(update={"source": locate(e.path, e.code)}) for e in result.code_evidence]
+            result = result.model_copy(update={"code_evidence": evidence})
+            tried.append(result)
+            # Give one chance to fix incomplete evidence before downgrading.
+            if (len(tried) == 1 and result.decision is not ReviewDecision.REQUIRES_HUMAN_REVIEW
+                    and result.confidence >= self.confidence_threshold and (problem := weakness(result))):
+                raise ValueError(problem)
             return result
-        # Downgrade, keeping the original text for traceability.
+
+        user = with_numbered_code(request, ctx, modified_code=numbered(modified))
+        result, error = call_with_repair(self.llm, self.review_prompt, user, self.model, build)
+        if result is None:
+            return human(f"Review Agent output failed schema validation twice: {error}")
+        if result.decision is ReviewDecision.REQUIRES_HUMAN_REVIEW:
+            return result
+        if result.confidence < self.confidence_threshold:
+            reason = f"confidence {result.confidence:.2f} below threshold {self.confidence_threshold:.2f}"
+        else:
+            reason = weakness(result)
+        if not reason:
+            return result
+        # Keep the model's text but change the decision.
         return result.model_copy(update={
-            # Safest decision.
             "decision": ReviewDecision.REQUIRES_HUMAN_REVIEW,
-            # Keep the model's summary and add why it was changed.
             "summary": f"{result.summary} [SecureFix: downgraded from {result.decision.value}: {reason}]",
         })
 

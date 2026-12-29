@@ -28,6 +28,23 @@
         "reason": {
           "title": "Reason",
           "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "original",
+                "modified",
+                "diff"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
         }
       },
       "required": [
@@ -46,6 +63,43 @@
       ],
       "title": "ReviewDecision",
       "type": "string"
+    },
+    "ReviewReasoning": {
+      "additionalProperties": false,
+      "properties": {
+        "vulnerability": {
+          "default": "",
+          "title": "Vulnerability",
+          "type": "string"
+        },
+        "root_cause_correction": {
+          "default": "",
+          "title": "Root Cause Correction",
+          "type": "string"
+        },
+        "code_change": {
+          "default": "",
+          "title": "Code Change",
+          "type": "string"
+        },
+        "alternative_attack_paths": {
+          "default": "",
+          "title": "Alternative Attack Paths",
+          "type": "string"
+        },
+        "functionality_preservation": {
+          "default": "",
+          "title": "Functionality Preservation",
+          "type": "string"
+        },
+        "validation_summary": {
+          "default": "",
+          "title": "Validation Summary",
+          "type": "string"
+        }
+      },
+      "title": "ReviewReasoning",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -92,6 +146,17 @@
       },
       "title": "Issues",
       "type": "array"
+    },
+    "reasoning": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReviewReasoning"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "prompt_version": {
       "default": "",

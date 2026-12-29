@@ -44,10 +44,16 @@ class _ModelFix(Contract):
         if self.status is FixStatus.FIX_PROPOSED and (not self.edits or self.explanation is None):
             # Reject so the agent gets one repair attempt.
             raise ValueError("FIX_PROPOSED requires edits and explanation")
-        # CANNOT_FIX needs a reason.
-        if self.status is FixStatus.CANNOT_FIX and not self.cannot_fix_reason:
-            # Reject so the agent gets one repair attempt.
-            raise ValueError("CANNOT_FIX requires cannot_fix_reason")
+        if self.status is FixStatus.FIX_PROPOSED:
+            blank = [k for k, v in self.explanation.model_dump().items() if not v.strip()]
+            if blank:
+                raise ValueError(f"explanation fields must not be empty: {blank}")
+        if self.status is FixStatus.CANNOT_FIX:
+            # CANNOT_FIX needs a reason and no edits.
+            if not (self.cannot_fix_reason or "").strip():
+                raise ValueError("CANNOT_FIX requires cannot_fix_reason")
+            if self.edits:
+                raise ValueError("CANNOT_FIX must have an empty edits list")
         # Output is valid.
         return self
 
@@ -156,7 +162,9 @@ def build_diff(ctx: AlertContext, edits: list[Edit], allowed: list[str]) -> tupl
 # Produces a minimal unified diff (or CANNOT_FIX) for an alert the Review Agent confirmed.
 class FixAgent:
     # Set up the agent with an LLM client and a model name.
-    def __init__(self, llm: LLMClient, model: str):
+    def __init__(self, llm: LLMClient, model: str, max_files: int = 3, max_changed_lines: int = 80):
+        # Policy limits the model should respect.
+        self.limits = {"max_files_changed": max_files, "max_changed_lines": max_changed_lines}
         # LLM used for fixes (real OpenAI or a test fake).
         self.llm = llm
         # Model name, recorded in every proposal.
@@ -198,8 +206,8 @@ class FixAgent:
                                explanation=raw.explanation)
 
         # Ask the model with the request and numbered code; allows one repair round.
-        proposal, error = call_with_repair(self.llm, self.system_prompt, with_numbered_code(request, ctx),
-                                           self.model, build)
+        user = with_numbered_code(request, ctx, policy_limits=self.limits)
+        proposal, error = call_with_repair(self.llm, self.system_prompt, user, self.model, build)
         # Still invalid after the repair round.
         if proposal is None:
             # Safe fallback: no code change, the orchestrator marks the alert FAILED.
