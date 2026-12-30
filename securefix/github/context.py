@@ -3,6 +3,8 @@
 # Allow modern type hints on older Python versions.
 from __future__ import annotations
 
+# Parse Python files to find imports and enclosing functions.
+import ast
 # Log a warning when the SARIF data flow cannot be fetched.
 import logging
 # Regular expression to read CWE numbers from rule tags.
@@ -166,6 +168,56 @@ def _windows(lines_of_interest: set[int], total: int, window: int, max_lines: in
     return out, truncated
 
 
+def _related_lines(path: str, content: list[str], lines: set[int]) -> set[int]:
+    """Return import lines and the function that contains an interesting line."""
+    extra: set[int] = set()
+    if not path.endswith(".py"):
+        return extra
+    source = "\n".join(content)
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return extra
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            extra.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            end = node.end_lineno or node.lineno
+            if any(node.lineno <= line <= end for line in lines):
+                extra.update(range(node.lineno, end + 1))
+    return extra - lines
+
+
+def _add_related_tests(builder, repo: str, commit_sha: str, alert_path: str,
+                       files: dict, snippets: list) -> bool:
+    """Attach a nearby test file when GitHub has one. Missing files are ignored."""
+    stem = _stem(alert_path)
+    candidates = [f"tests/test_{stem}.py", f"test_{stem}.py", f"tests/{stem}_test.py"]
+    truncated = False
+    for candidate in candidates:
+        if candidate in files or candidate == alert_path:
+            continue
+        try:
+            content = builder.client.get_file(repo, candidate, commit_sha).splitlines()
+        except Exception:
+            continue
+        files[candidate] = content
+        wanted = set(range(1, min(len(content), builder.max_lines_per_file) + 1))
+        ranges, cut = _windows(wanted, len(content), 0, builder.max_lines_per_file)
+        truncated |= cut or len(content) > builder.max_lines_per_file
+        for r in ranges:
+            snippets.append(CodeSnippet(path=candidate, start_line=r.start, end_line=r.stop - 1,
+                                        content="\n".join(content[r.start - 1:r.stop - 1]) + "\n"))
+        break
+    return truncated
+
+
+def _stem(path: str) -> str:
+    name = path.replace("\\", "/").rsplit("/", 1)[-1]
+    return name[:-3] if name.endswith(".py") else name
+
+
 # Builds the AlertContext that both agents receive.
 class ContextBuilder:
     # Configure the GitHub client and the code window sizes.
@@ -224,6 +276,8 @@ class ContextBuilder:
             content = self.client.get_file(repo, path, commit_sha).splitlines()
             # Keep it for data-flow snippets below.
             files[path] = content
+            # Add imports and the enclosing function when they fit the same limits.
+            lines.update(_related_lines(path, content, lines))
             # Choose which line ranges to send.
             ranges, cut = _windows(lines, len(content), self.window, self.max_lines_per_file)
             # Remember if anything was cut.
@@ -237,6 +291,9 @@ class ContextBuilder:
                                 # Lists are 0-based, so shift by one.
                                 content="\n".join(content[r.start - 1:r.stop - 1]) + "\n")
                 )
+
+        # Related tests are optional and stay inside the same per-file limit.
+        truncated |= _add_related_tests(self, repo, commit_sha, alert.location.path, files, snippets)
 
         # Data-flow steps with their code snippets.
         data_flow = []

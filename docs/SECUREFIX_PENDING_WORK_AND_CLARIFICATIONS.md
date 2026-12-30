@@ -1,6 +1,10 @@
 # SecureFix AI: Pending Work and Clarifications
 
-Assessment date: 29 Dec 2026. Repository commit: `9117b17fe014c28678ed8c8ff8f60ed464d5b830`.
+Current repository state for Phase 0: 30 Dec 2026, commit `8e181cdc43836210f52c0f968deac601aa0f2fd1`. The current product assessment is [SECUREFIX_CURRENT_ARCHITECTURE_ASSESSMENT.md](SECUREFIX_CURRENT_ARCHITECTURE_ASSESSMENT.md). The target design is [SECUREFIX_TARGET_ARCHITECTURE.md](SECUREFIX_TARGET_ARCHITECTURE.md). The later phases are in [SECUREFIX_IMPLEMENTATION_ROADMAP.md](SECUREFIX_IMPLEMENTATION_ROADMAP.md).
+
+Sections A to J below are the original 29 Dec assessment of commit `9117b17`. They are kept as history. Their opening summary, test counts and live-run status are no longer the current product state. Section K records later changes. Section L records what remains after the 30 Dec Phase 0 assessment.
+
+Original assessment date: 29 Dec 2026. Original repository commit: `9117b17fe014c28678ed8c8ff8f60ed464d5b830`.
 
 Evidence labels:
 
@@ -504,3 +508,64 @@ Earlier sections describe one branch per attempt. SecureFix now commits every at
 unaccepted ones with a restore commit and collects accepted fixes in one draft PR. The target workflow was
 updated to scan pushes to `autofix`, and analysis `2505904136` for commit `1aa0992` was found by SecureFix.
 `pytest -q` 223 passed. Stacking fixes end to end on the live repository has not been run.
+
+## L. Phase 0 status, 30 Dec 2026
+
+This section does not replace sections A to K. It records the open work after the Phase 0 repository assessment at commit `8e181cd`. That assessment did not rerun pytest, the dashboard, OpenAI or GitHub.
+
+Phase 0 documents were approved. Phase 1 was implemented, and the user later asked to complete the remaining phases.
+
+### L1. Current product, in brief
+
+SecureFix is a local GitHub, CodeQL and Python remediation tool. It reads existing open CodeQL alerts, triages them, fixes them, validates them, and opens or updates one shared draft pull request. It does not start a CodeQL scan. Full evidence is in [SECUREFIX_CURRENT_ARCHITECTURE_ASSESSMENT.md](SECUREFIX_CURRENT_ARCHITECTURE_ASSESSMENT.md).
+
+The 29 Dec summary in section A is out of date. Later evidence in section K recorded a live `v1` draft pull request, `v2` prompt changes, and the shared `autofix` branch.
+
+### L2. Recorded decisions
+
+These decisions were agreed for later phases. Implementation status is recorded in L3.
+
+- MySQL is the only new database.
+- One SQL file holds table definitions, indexes, constraints, initialization statements, and reusable SQL query definitions. Application code executes those statements through a MySQL driver. No ORM or migration framework, including SQLAlchemy and Alembic, is introduced unless separately approved. SQL changes are versioned and documented.
+- MySQL is the structured application-history store. JSON files under `runs/` remain the detailed run and artifact records.
+- Existing JSON records stay readable. They are not deleted or rewritten just to introduce MySQL. New MySQL records reference those artifacts through stored paths.
+- A new run is written to both MySQL and JSON. If one write succeeds and the other fails, the successful write is kept, the failure is recorded and shown, and neither store is treated as if the other write succeeded.
+- Database connection settings come from environment variables. Credentials are never hardcoded. A connection failure must not silently produce misleading history. CLI commands that do not need MySQL remain available when MySQL is unavailable. Database initialization is documented.
+- Phase 1 retrieves existing GitHub CodeQL analyses and alerts. SecureFix does not start a CodeQL scan in Phase 1. The UI labels a detected GitHub CodeQL analysis, retrieved existing alerts, or unavailable analysis status. It must not claim that SecureFix started or completed a scan. Retrieving existing alerts must not be shown as "Scan completed".
+- The dashboard may connect a GitHub repository URL and branch for reading. Remediation stays limited to runtime `settings.target_repo` and `settings.target_ref`, and it requires a confirmation bound to that repository, branch, and alert set.
+- A newly connected repository is read-only in Phase 1.
+- Scanning must not start a fix. The user selects alerts explicitly.
+- Until execution isolation is implemented, SecureFix must not execute arbitrary repository code from newly connected or untrusted sources. Existing execution remains restricted to approved repositories and environments. A repository is not trusted merely because it is hosted on GitHub.
+- A documented security review is required before expanding execution to new languages or sources. Isolation is implemented before SecureFix executes untrusted code for a new language or a local folder.
+- The current HTML and FastAPI stack stays. No frontend framework is added.
+- Retry, restore commits, the shared `autofix` branch, the shared draft pull request, and human review stay.
+
+### L3. Still open
+
+These items remain open. They are not claimed as done.
+
+- MySQL host, user, password, and database name are not set in the local environment. History therefore reports the database as unavailable.
+- Live GitHub retrieval in this environment failed certificate verification against `api.github.com`. Offline tests cover retrieval labels and authorization.
+- Isolated execution is not available. The security review did not approve new execution. Non-Python code, archives, local folders, and newly connected repositories are not executed.
+- Non-Python validation adapters are not enabled.
+- GitLab and Bitbucket stay unavailable because no real provider API is implemented.
+- Local CodeQL scanning is unavailable. The CLI was not on `PATH`, and SecureFix does not start a scan.
+- User accounts. The dashboard remains a localhost tool.
+- Stacking fixes end to end on the live repository, as already noted in section K5.
+- Scenario 9 from section K3, Linux verification of the local sandbox, and the unisolated local sandbox noted in section K4.
+
+Implemented after the later-phases request: configurable context, investigation and remediation workspace, language detection, read-only local and archive inspection, PR and intelligence screens, finding comparison, and audit paths.
+
+### L4. Documents
+
+Written for Phase 1:
+
+- [SECUREFIX_API_SPECIFICATION.md](SECUREFIX_API_SPECIFICATION.md)
+- [SECUREFIX_TESTING_STRATEGY.md](SECUREFIX_TESTING_STRATEGY.md)
+
+Written for the later phases:
+
+- [SECUREFIX_SECURITY_REQUIREMENTS.md](SECUREFIX_SECURITY_REQUIREMENTS.md)
+- [SECUREFIX_SECURITY_REVIEW.md](SECUREFIX_SECURITY_REVIEW.md)
+- [SECUREFIX_MULTI_LANGUAGE_ARCHITECTURE.md](SECUREFIX_MULTI_LANGUAGE_ARCHITECTURE.md)
+- [SECUREFIX_LOCAL_AGENT_ARCHITECTURE.md](SECUREFIX_LOCAL_AGENT_ARCHITECTURE.md)

@@ -81,7 +81,12 @@
         "PASSED",
         "FAILED",
         "SKIPPED",
-        "ERROR"
+        "ERROR",
+        "RUNNING",
+        "PENDING",
+        "NOT_APPLICABLE",
+        "NOT_CONFIGURED",
+        "NEEDS_HUMAN_REVIEW"
       ],
       "title": "CheckStatus",
       "type": "string"

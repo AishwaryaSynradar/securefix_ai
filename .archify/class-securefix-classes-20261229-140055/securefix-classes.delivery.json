@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "5c90c9eb-958f-4cde-8adc-a2cd7a399b4f",
+  "status": "current",
+  "command": "deliver",
+  "type": "class",
+  "input": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\candidate.json",
+  "output": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+  "specification": {
+    "sha256": "e00dd83c3b6ed237c5e029197d72e4d914bd44f8ab6660f8cda7300a8ec3e852",
+    "bytes": 14067
+  },
+  "artifact": {
+    "sha256": "61b53deca9e53bd7df95af88d325e1791227ab73bb8e6878efd80d31426082d1",
+    "bytes": 981183
+  }
+}

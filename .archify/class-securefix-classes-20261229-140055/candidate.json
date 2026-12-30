@@ -1,0 +1,602 @@
+{
+  "schema_version": 1,
+  "diagram_type": "class",
+  "meta": {
+    "title": "SecureFix AI core classes",
+    "output": ".archify/class-securefix-classes-20261229-140055/securefix-classes.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/AishwaryaSynradar/securefix_ai.git",
+      "revision": "8e181cdc43836210f52c0f968deac601aa0f2fd1",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 110,
+    "gapY": 90
+  },
+  "types": [
+    {
+      "id": "orch",
+      "label": "Orchestrator",
+      "kind": "class",
+      "sublabel": "Runs one alert",
+      "row": 1,
+      "col": 1,
+      "sources": [
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 95,
+          "end_line": 212
+        },
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 385,
+          "end_line": 438
+        }
+      ],
+      "attributes": [
+        {
+          "name": "runs_dir",
+          "type": "Path",
+          "visibility": "public"
+        },
+        {
+          "name": "max_attempts",
+          "type": "int",
+          "visibility": "public"
+        },
+        {
+          "name": "stopped",
+          "type": "str",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "run",
+          "visibility": "public",
+          "parameters": "ctx",
+          "returns": "RemediationRecord"
+        },
+        {
+          "name": "_undo",
+          "visibility": "private",
+          "parameters": "ctx, update",
+          "returns": "State"
+        },
+        {
+          "name": "_create_pr",
+          "visibility": "private",
+          "parameters": "state",
+          "returns": "State"
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "label": "ReviewAgent",
+      "kind": "class",
+      "sublabel": "Triage and review",
+      "row": 2,
+      "col": 0,
+      "sources": [
+        {
+          "path": "securefix/agents/review_agent.py",
+          "line": 33,
+          "end_line": 48
+        },
+        {
+          "path": "securefix/agents/review_agent.py",
+          "line": 139,
+          "end_line": 139
+        }
+      ],
+      "attributes": [
+        {
+          "name": "model",
+          "type": "str",
+          "visibility": "public"
+        },
+        {
+          "name": "confidence_threshold",
+          "type": "float",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "run",
+          "visibility": "public",
+          "parameters": "ctx",
+          "returns": "TriageResult"
+        },
+        {
+          "name": "review_fix",
+          "visibility": "public",
+          "parameters": "request",
+          "returns": "FixReviewResult"
+        }
+      ]
+    },
+    {
+      "id": "fix",
+      "label": "FixAgent",
+      "kind": "class",
+      "sublabel": "Proposes a fix",
+      "row": 2,
+      "col": 1,
+      "sources": [
+        {
+          "path": "securefix/agents/fix_agent.py",
+          "line": 163,
+          "end_line": 217
+        }
+      ],
+      "attributes": [
+        {
+          "name": "model",
+          "type": "str",
+          "visibility": "public"
+        },
+        {
+          "name": "limits",
+          "type": "dict",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "run",
+          "visibility": "public",
+          "parameters": "request",
+          "returns": "FixProposal"
+        }
+      ]
+    },
+    {
+      "id": "val",
+      "label": "ValidationRunner",
+      "kind": "class",
+      "sublabel": "Orders the 8 checks",
+      "row": 2,
+      "col": 2,
+      "sources": [
+        {
+          "path": "securefix/validation/runner.py",
+          "line": 128,
+          "end_line": 209
+        }
+      ],
+      "attributes": [
+        {
+          "name": "branch",
+          "type": "str",
+          "visibility": "public"
+        },
+        {
+          "name": "pending",
+          "type": "str | None",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "prepare",
+          "visibility": "public",
+          "parameters": "repo, alert, run_id",
+          "returns": "tuple | None"
+        },
+        {
+          "name": "validate",
+          "visibility": "public",
+          "parameters": "ctx, triage, proposal",
+          "returns": "ValidationReport"
+        },
+        {
+          "name": "undo",
+          "visibility": "public",
+          "parameters": "ctx, sha",
+          "returns": "str"
+        }
+      ]
+    },
+    {
+      "id": "llm",
+      "label": "OpenAIJSONClient",
+      "kind": "class",
+      "sublabel": "Model calls",
+      "row": 3,
+      "col": 0,
+      "sources": [
+        {
+          "path": "securefix/llm.py",
+          "line": 33,
+          "end_line": 91
+        }
+      ],
+      "attributes": [
+        {
+          "name": "max_tokens",
+          "type": "int | None",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "complete_json",
+          "visibility": "public",
+          "parameters": "system, user, model",
+          "returns": "dict"
+        }
+      ]
+    },
+    {
+      "id": "sand",
+      "label": "Sandbox",
+      "kind": "class",
+      "sublabel": "Local checks",
+      "row": 3,
+      "col": 2,
+      "sources": [
+        {
+          "path": "securefix/validation/sandbox.py",
+          "line": 155,
+          "end_line": 164
+        }
+      ],
+      "attributes": [
+        {
+          "name": "timeout_s",
+          "type": "int",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "run_checks",
+          "visibility": "public",
+          "parameters": "workspace, proposal",
+          "returns": "list[CheckResult]"
+        }
+      ]
+    },
+    {
+      "id": "exe",
+      "label": "LocalExecutor",
+      "kind": "class",
+      "sublabel": "Runs commands on host",
+      "row": 4,
+      "col": 2,
+      "sources": [
+        {
+          "path": "securefix/validation/sandbox.py",
+          "line": 84,
+          "end_line": 104
+        }
+      ],
+      "attributes": [
+        {
+          "name": "name",
+          "type": "str",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "available",
+          "visibility": "public",
+          "returns": "tuple[bool, str]"
+        },
+        {
+          "name": "run",
+          "visibility": "public",
+          "parameters": "cmd, workdir, network, timeout_s",
+          "returns": "CompletedProcess"
+        }
+      ]
+    },
+    {
+      "id": "codeql",
+      "label": "CodeQLVerifier",
+      "kind": "class",
+      "sublabel": "Rescan checks",
+      "row": 3,
+      "col": 1,
+      "sources": [
+        {
+          "path": "securefix/validation/codeql_verify.py",
+          "line": 24,
+          "end_line": 46
+        },
+        {
+          "path": "securefix/validation/codeql_verify.py",
+          "line": 109,
+          "end_line": 109
+        },
+        {
+          "path": "securefix/validation/codeql_verify.py",
+          "line": 139,
+          "end_line": 139
+        }
+      ],
+      "attributes": [
+        {
+          "name": "timeout_s",
+          "type": "int",
+          "visibility": "public"
+        },
+        {
+          "name": "poll_s",
+          "type": "int",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "wait_for_analysis",
+          "visibility": "public",
+          "parameters": "repo, branch, sha",
+          "returns": "CheckResult"
+        },
+        {
+          "name": "check_alert_resolved",
+          "visibility": "public",
+          "parameters": "repo, n, branch",
+          "returns": "CheckResult"
+        },
+        {
+          "name": "check_no_new_alerts",
+          "visibility": "public",
+          "parameters": "repo, base, branch",
+          "returns": "tuple"
+        }
+      ]
+    },
+    {
+      "id": "gh",
+      "label": "GitHubClient",
+      "kind": "class",
+      "sublabel": "GitHub REST API",
+      "row": 1,
+      "col": 2,
+      "sources": [
+        {
+          "path": "securefix/github/client.py",
+          "line": 82,
+          "end_line": 111
+        },
+        {
+          "path": "securefix/github/client.py",
+          "line": 198,
+          "end_line": 381
+        }
+      ],
+      "attributes": [
+        {
+          "name": "api_url",
+          "type": "str",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "list_alerts",
+          "visibility": "public",
+          "parameters": "repo, state, ref",
+          "returns": "list[dict]"
+        },
+        {
+          "name": "download_tree",
+          "visibility": "public",
+          "parameters": "repo, sha, dest",
+          "returns": "Path"
+        },
+        {
+          "name": "commit_to_branch",
+          "visibility": "public",
+          "parameters": "repo, base, branch, files, msg",
+          "returns": "str"
+        },
+        {
+          "name": "restore_branch",
+          "visibility": "public",
+          "parameters": "repo, branch, head, src, msg",
+          "returns": "str"
+        },
+        {
+          "name": "create_draft_pull",
+          "visibility": "public",
+          "parameters": "repo, head, base, title, body",
+          "returns": "dict"
+        },
+        {
+          "name": "update_pull",
+          "visibility": "public",
+          "parameters": "repo, n, title, body",
+          "returns": "dict"
+        }
+      ]
+    },
+    {
+      "id": "ctx",
+      "label": "ContextBuilder",
+      "kind": "class",
+      "sublabel": "Builds alert context",
+      "row": 0,
+      "col": 2,
+      "sources": [
+        {
+          "path": "securefix/github/context.py",
+          "line": 170,
+          "end_line": 181
+        }
+      ],
+      "attributes": [
+        {
+          "name": "window",
+          "type": "int",
+          "visibility": "public"
+        },
+        {
+          "name": "max_lines_per_file",
+          "type": "int",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "build",
+          "visibility": "public",
+          "parameters": "repo, alert, run_id, on",
+          "returns": "AlertContext"
+        }
+      ]
+    },
+    {
+      "id": "rec",
+      "label": "RemediationRecord",
+      "kind": "record",
+      "sublabel": "Saved result per alert",
+      "row": 1,
+      "col": 0,
+      "sources": [
+        {
+          "path": "securefix/schemas.py",
+          "line": 423,
+          "end_line": 433
+        }
+      ],
+      "attributes": [
+        {
+          "name": "alert_number",
+          "type": "int",
+          "visibility": "public"
+        },
+        {
+          "name": "final_status",
+          "type": "FinalStatus",
+          "visibility": "public"
+        },
+        {
+          "name": "triage",
+          "type": "TriageResult | None",
+          "visibility": "public"
+        },
+        {
+          "name": "attempts",
+          "type": "list[AttemptRecord]",
+          "visibility": "public"
+        },
+        {
+          "name": "pr",
+          "type": "PullRequestInfo | None",
+          "visibility": "public"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "orch_review",
+      "from": "orch",
+      "to": "review",
+      "kind": "aggregation",
+      "label": "review_agent"
+    },
+    {
+      "id": "orch_fix",
+      "from": "orch",
+      "to": "fix",
+      "kind": "aggregation",
+      "label": "fix_agent"
+    },
+    {
+      "id": "orch_val",
+      "from": "orch",
+      "to": "val",
+      "kind": "aggregation",
+      "label": "validator"
+    },
+    {
+      "id": "orch_rec",
+      "from": "orch",
+      "to": "rec",
+      "kind": "dependency",
+      "label": "creates"
+    },
+    {
+      "id": "review_llm",
+      "from": "review",
+      "to": "llm",
+      "kind": "association"
+    },
+    {
+      "id": "fix_llm",
+      "from": "fix",
+      "to": "llm",
+      "kind": "association"
+    },
+    {
+      "id": "val_sand",
+      "from": "val",
+      "to": "sand",
+      "kind": "aggregation"
+    },
+    {
+      "id": "val_codeql",
+      "from": "val",
+      "to": "codeql",
+      "kind": "aggregation"
+    },
+    {
+      "id": "sand_exe",
+      "from": "sand",
+      "to": "exe",
+      "kind": "aggregation",
+      "label": "executor"
+    },
+    {
+      "id": "val_gh",
+      "from": "val",
+      "to": "gh",
+      "kind": "association",
+      "label": "client"
+    },
+    {
+      "id": "ctx_gh",
+      "from": "ctx",
+      "to": "gh",
+      "kind": "association"
+    },
+    {
+      "id": "orch_gh",
+      "from": "orch",
+      "to": "gh",
+      "kind": "association",
+      "label": "pr_client"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Protocols",
+      "items": [
+        "Orchestrator depends on ReviewAgentLike, FixAgentLike, ValidatorLike and PullRequestClient",
+        "Agents use the LLMClient protocol and Sandbox uses the Executor protocol",
+        "CodeQLVerifier also holds the same GitHubClient"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Data contracts",
+      "items": [
+        "AlertContext -> TriageResult -> FixRequest -> FixProposal",
+        "ValidationReport and FixReviewResult are stored in each AttemptRecord",
+        "All contracts are Pydantic models in securefix/schemas.py"
+      ]
+    }
+  ]
+}

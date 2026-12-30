@@ -15,7 +15,7 @@ SecureFix reads open CodeQL alerts from a GitHub repository and, for each alert:
 5. Failed validation or a rejection is fed back to the Fix Agent (max 3 attempts). Success adds the fix to
    one shared **draft** PR. SecureFix never merges.
 
-This is a demonstration project. Automated fixes cover Python files only.
+This is a demonstration project. Automated fixes cover Python, PHP, JavaScript, HTML, and CSS on the approved GitHub repository. The only source is an HTTPS GitHub repository URL.
 
 See [docs/PROJECT_ARCHITECTURE.md](docs/PROJECT_ARCHITECTURE.md) for the full design.
 
@@ -30,6 +30,14 @@ copy .env.example .env   # then fill OPENAI_API_KEY and GITHUB_TOKEN
 ```
 
 GitHub token permissions: contents write, pull requests write, actions read, code scanning alerts read.
+
+MySQL is optional for alert retrieval and the existing CLI commands. History screens need it. Create a database, set `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, and `MYSQL_DATABASE` in `.env`, then apply the SQL file:
+
+```powershell
+mysql -h $env:MYSQL_HOST -u $env:MYSQL_USER -p $env:MYSQL_DATABASE < sql/securefix.sql
+```
+
+If MySQL is not configured or cannot be reached, history reports that the database is unavailable.
 
 ## Where fixes are tested
 

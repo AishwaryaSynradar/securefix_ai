@@ -5,66 +5,91 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SecureFix AI</title>
 <style>
-/* Colour palette and fonts. */
 :root {
-  --paper: #f4f6f9; --sheet: #ffffff; --ink: #16233b; --muted: #5b6880; --line: #d7dde7;
-  --act: #2147c8; --bad: #b3261e; --bad-bg: #fbe4e2; --good: #1d6b45; --good-bg: #e0f2e8;
-  --warn: #8a5a00; --warn-bg: #fcf0d4; --code: Consolas, "Cascadia Mono", Menlo, monospace;
+  --paper: #f4f7fb; --sheet: #ffffff; --ink: #122033; --muted: #5c6b80; --line: #d5deea;
+  --act: #1f4e79; --act-soft: #e7eef6; --bad: #b42318; --bad-bg: #fbe4e2; --good: #1b7a4e; --good-bg: #e0f2e8;
+  --warn: #9a6700; --warn-bg: #fcf0d4; --side: #102033; --side-ink: #e7eef6; --side-muted: #9aabc0;
+  --code: Consolas, "Cascadia Mono", Menlo, monospace; --radius: 8px; --shadow: 0 1px 2px rgba(18, 32, 51, .06);
+  --sidebar: 248px;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--paper); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
 a { color: var(--act); }
-/* Top bar. */
-header { background: var(--ink); color: #fff; }
-.bar { max-width: 1180px; margin: auto; padding: 14px 20px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
-.brand { color: #fff; text-decoration: none; font-weight: 700; font-size: 18px; }
-#repo { color: #b9c4d8; }
-/* Page container. */
-main { max-width: 1180px; margin: auto; padding: 24px 20px 64px; }
+.skip { position: absolute; left: 12px; top: -40px; background: var(--sheet); color: var(--ink); padding: 8px 12px; z-index: 20; }
+.skip:focus { top: 12px; }
+.app { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 100vh; }
+.sidebar { background: var(--side); color: var(--side-ink); padding: 18px 12px 24px; display: flex; flex-direction: column; gap: 18px; }
+.brand { color: #fff; text-decoration: none; font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
+.brand svg, .nav a svg, .icon-btn svg { width: 18px; height: 18px; flex: none; }
+.nav-group { margin: 12px 8px 6px; color: var(--side-muted); font-size: 12px; }
+.nav { display: flex; flex-direction: column; gap: 4px; }
+.nav a { color: var(--side-ink); text-decoration: none; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius); }
+.nav a:hover { background: rgba(255, 255, 255, .08); }
+.nav a.active, .nav a[aria-current="page"] { background: #1d3b5c; color: #fff; }
+.workspace { min-width: 0; display: flex; flex-direction: column; }
+.topbar { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--sheet); border-bottom: 1px solid var(--line); }
+#repo { color: var(--muted); overflow-wrap: anywhere; }
+.icon-btn { background: var(--sheet); border: 1px solid var(--line); color: var(--ink); width: 36px; height: 36px; display: inline-grid; place-items: center; cursor: pointer; border-radius: var(--radius); }
+.menu-btn { display: none; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 16px 0; }
+.card, .metric, .panel { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px; }
+.card strong, .metric strong { display: block; font-size: 22px; }
+.metric { color: inherit; text-decoration: none; display: block; }
+.metric:hover, .metric:focus-visible { border-color: var(--act); background: var(--act-soft); }
+.metric:active { transform: translateY(1px); }
+.page-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 8px; }
+.page-head h1 { margin: 0 0 6px; }
+main { max-width: 1180px; width: 100%; margin: 0 auto; padding: 24px 20px 64px; }
 h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; }
-h2 { font-size: 18px; margin: 32px 0 10px; }
+h2 { font-size: 18px; margin: 28px 0 10px; }
+h3 { font-size: 16px; margin: 0 0 8px; }
 p { margin: 0 0 10px; max-width: 75ch; }
 .muted { color: var(--muted); }
-/* Keyboard focus and form controls. */
+.stack { display: grid; gap: 12px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 12px 0; }
+.fact { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.fact span { display: block; color: var(--muted); font-size: 13px; }
 :focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
 button, input, select { font: inherit; }
-button.primary { background: var(--act); color: #fff; border: 0; border-radius: 4px; padding: 8px 16px; cursor: pointer; }
+button.primary, a.primary { background: var(--act); color: #fff; border: 0; padding: 8px 16px; cursor: pointer; text-decoration: none; display: inline-block; border-radius: var(--radius); }
+button.primary:hover, a.primary:hover { background: #183e61; }
 button.primary:disabled { background: #9aa7c0; cursor: not-allowed; }
-button.plain { background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; padding: 7px 12px; cursor: pointer; color: var(--ink); }
-a.primary { display: inline-block; background: var(--act); color: #fff; border-radius: 4px; padding: 9px 16px; text-decoration: none; }
-input[type=search], select { background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; padding: 7px 10px; color: var(--ink); }
-input[type=search] { flex: 1; min-width: 200px; }
+button.plain, a.plain { background: var(--sheet); border: 1px solid var(--line); padding: 7px 12px; cursor: pointer; color: var(--ink); border-radius: var(--radius); text-decoration: none; display: inline-block; }
+button.plain:hover, a.plain:hover, .icon-btn:hover { background: var(--act-soft); }
+button.linkish { background: none; border: 0; color: var(--act); padding: 0; cursor: pointer; }
+input[type=search], input[type=text], input[type=url], select { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; color: var(--ink); width: 100%; }
+.tools input[type=search] { flex: 1; min-width: 180px; width: auto; }
 input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--act); }
-/* Search and filter toolbar. */
-.tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 18px 0 12px; }
-/* Warnings and errors. */
-.notice { padding: 12px 14px; border-left: 4px solid var(--warn); background: var(--warn-bg); margin: 12px 0; }
+label.field { display: grid; gap: 4px; min-width: min(100%, 240px); flex: 1; }
+label.field span { font-size: 13px; color: var(--muted); }
+.req { color: var(--bad); }
+.tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin: 18px 0 12px; }
+.notice { padding: 12px 14px; border-left: 4px solid var(--warn); background: var(--warn-bg); margin: 12px 0; border-radius: 0 var(--radius) var(--radius) 0; }
 .notice.error { border-color: var(--bad); background: var(--bad-bg); overflow-wrap: anywhere; }
-/* Alerts table. */
-.scroll { overflow-x: auto; background: var(--sheet); border: 1px solid var(--line); }
-table { width: 100%; min-width: 820px; border-collapse: collapse; }
+.notice.success { border-color: var(--good); background: var(--good-bg); }
+.scroll { overflow-x: auto; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); }
+table { width: 100%; border-collapse: collapse; }
 .cwe { white-space: nowrap; }
-th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { font-size: 13px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 13px; color: var(--muted); font-weight: 600; }
 tbody tr:last-child td { border-bottom: 0; }
 td.check, th.check { width: 40px; padding-right: 0; }
 .code { font-family: var(--code); font-size: 13px; overflow-wrap: anywhere; }
 .sub { display: block; font-size: 13px; color: var(--muted); }
-/* Severity and status labels. */
-.tag { display: inline-block; padding: 1px 8px; border-radius: 3px; font-size: 13px; white-space: nowrap; background: #e7ebf2; }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 13px; background: #e7ebf2; }
 .critical, .high, .FAILED, .ERROR, .REJECTED { background: var(--bad-bg); color: var(--bad); }
 .medium, .NEEDS_HUMAN_REVIEW, .REQUIRES_HUMAN_REVIEW { background: var(--warn-bg); color: var(--warn); }
+.low { background: var(--act-soft); color: var(--act); }
 .PR_CREATED, .PASSED, .ACCEPTED { background: var(--good-bg); color: var(--good); }
-.RUNNING { background: #e1e8fb; color: var(--act); }
-/* Past runs list. */
-.runs { list-style: none; padding: 0; margin: 0; background: var(--sheet); border: 1px solid var(--line); }
+.RUNNING { background: var(--act-soft); color: var(--act); }
+.UNKNOWN, .NOT_STARTED, .FALSE_POSITIVE { background: #e7ebf2; color: var(--ink); }
+.runs { list-style: none; padding: 0; margin: 0; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); }
 .runs li { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 14px; flex-wrap: wrap; }
 .runs li:last-child { border: 0; }
-/* Run progress columns. */
-.lane { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-top: 18px; }
-.pipeline { background: var(--sheet); border: 1px solid var(--line); padding: 16px 18px; }
+.lane { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 18px; }
+.pipeline { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
 .phead { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-/* Numbered pipeline steps. */
 ol.steps { list-style: none; margin: 12px 0 0; padding: 0; }
 ol.steps li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; border: 1px solid var(--line); }
@@ -73,8 +98,7 @@ ol.steps li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; pa
 .running .num { background: var(--act); border-color: var(--act); color: #fff; animation: pulse 1.4s ease-in-out infinite; }
 .skipped { opacity: .55; }
 .sstate { font-size: 13px; color: var(--muted); white-space: nowrap; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(33, 71, 200, .22); } }
-/* Before and after code panels. */
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(31, 78, 121, .22); } }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--ink); background: var(--sheet); }
 .side { min-width: 0; }
 .checks li > * { min-width: 0; }
@@ -83,73 +107,136 @@ ol.steps li { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; pa
 .side.before h3 { background: var(--bad); }
 .side.after h3 { background: var(--good); }
 .lines { overflow-x: auto; padding: 6px 0; font: 13px/1.6 var(--code); }
-/* One line of code with its number. */
 .ln { display: flex; white-space: pre; padding-right: 12px; min-width: max-content; }
 .ln > span:first-child { width: 48px; flex: none; text-align: right; padding-right: 12px; color: var(--muted); user-select: none; }
-/* Removed and added lines. */
 .del { background: var(--bad-bg); }
 .add { background: var(--good-bg); }
 .gap { color: var(--muted); padding-left: 48px; }
 .file { font-family: var(--code); font-size: 14px; margin: 14px 0 6px; }
-/* Validation check results. */
-.checks { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--line); }
-.checks li { display: grid; grid-template-columns: 90px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.checks { list-style: none; margin: 0; padding: 0; background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); }
+.checks li { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .checks li:last-child { border: 0; }
 .checks .code { color: var(--muted); display: block; }
 details { margin-top: 4px; }
 summary { cursor: pointer; color: var(--act); font-size: 13px; }
 pre.out { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--code); background: var(--paper); padding: 8px; margin: 6px 0 0; }
-/* Post-fix review panel. */
-.review { background: var(--sheet); border: 1px solid var(--line); padding: 14px; }
+.review { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
 blockquote { margin: 10px 0; padding-left: 12px; border-left: 3px solid var(--line); }
 blockquote .code { display: block; white-space: pre-wrap; }
 .verdict { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 14px 0 4px; }
-/* Stack panels on narrow screens. */
-@media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } .side + .side { border-left: 0; border-top: 1px solid var(--ink); } .lane { grid-template-columns: 1fr; } }
-/* Turn off animation for users who prefer less motion. */
-@media (prefers-reduced-motion: reduce) { .running .num { animation: none; } }
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+.tabs button[aria-selected="true"] { background: var(--act); color: #fff; border-color: var(--act); }
+.skeleton { display: grid; gap: 10px; margin: 12px 0; }
+.skel { height: 14px; border-radius: 6px; background: linear-gradient(90deg, #e6edf5, #f7fafc, #e6edf5); background-size: 200% 100%; animation: shine 1.2s linear infinite; }
+.skel.wide { height: 72px; }
+.empty { background: var(--sheet); border: 1px dashed var(--line); border-radius: var(--radius); padding: 20px; }
+.bars { display: grid; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) 36px; gap: 8px; align-items: center; }
+.track { height: 10px; background: #e7ebf2; border-radius: 999px; overflow: hidden; }
+.fill { display: block; height: 100%; background: var(--act); }
+.fill.critical, .fill.high { background: var(--bad); }
+.fill.medium { background: var(--warn); }
+.fill.low { background: var(--act); }
+.steps-guide { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.steps-guide li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
+.dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); font-size: 12px; }
+.steps-guide .done .dot { background: var(--good); border-color: var(--good); color: #fff; }
+.confirm { border: 1px solid var(--line); background: var(--sheet); border-radius: var(--radius); padding: 14px; margin-top: 12px; }
+.toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 30; width: min(360px, calc(100vw - 32px)); }
+.toast { background: var(--ink); color: #fff; padding: 10px 12px; border-radius: var(--radius); box-shadow: var(--shadow); }
+.toast.error { background: var(--bad); }
+.toast.success { background: var(--good); }
+body.collapsed { --sidebar: 76px; }
+body.collapsed .brand-text, body.collapsed .nav-label, body.collapsed .nav-group { display: none; }
+body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
+@keyframes shine { to { background-position: -200% 0; } }
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: fixed; inset: 0 auto 0 0; width: min(280px, 86vw); transform: translateX(-105%); z-index: 15; }
+  body.menu-open .sidebar { transform: none; }
+  .menu-btn { display: inline-grid; }
+  .collapse-btn { display: none; }
+  main { padding: 18px 14px 56px; }
+  .checks li { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .side + .side { border-left: 0; border-top: 1px solid var(--ink); }
+  .lane { grid-template-columns: 1fr; }
+  table, thead, tbody, th, td, tr { display: block; }
+  thead { display: none; }
+  td { border-bottom: 0; padding: 4px 12px; }
+  tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+}
+@media (prefers-reduced-motion: reduce) { .running .num, .skel { animation: none; } }
 </style>
 </head>
 <body>
-<!-- Top bar with the target repository. -->
-<header><div class="bar"><a class="brand" href="#/">SecureFix AI</a><span id="repo"></span></div></header>
-<!-- Screens are drawn here. -->
-<main id="main" aria-live="polite">Loading…</main>
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="#/" title="SecureFix AI"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3zm0 4.2 5 1.9v3.5c0 3.3-2.1 6.3-5 7.6-2.9-1.3-5-4.3-5-7.6V8.1l5-1.9z"/></svg><span class="brand-text">SecureFix AI</span></a>
+  <nav class="nav" aria-label="Main">
+    <div class="nav-group">Work</div>
+    <a href="#/" data-page="" title="Overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7v7H4V4zm9 0h7v4h-7V4zM4 13h7v7H4v-7zm9-3h7v10h-7V10z"/></svg><span class="nav-label">Overview</span></a>
+    <a href="#/repository" data-page="repository" title="Repository"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 5h16v4H4V5zm0 5h16v9H4v-9zm3 2v2h4v-2H7z"/></svg><span class="nav-label">Repository</span></a>
+    <a href="#/retrieve" data-page="retrieve" title="Retrieve"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4V1L8 5l4 4V6c3.3 0 6 2.7 6 6a6 6 0 0 1-9.3 5l-1.5 1.5A8 8 0 0 0 20 12c0-4.4-3.6-8-8-8zm-6 8a6 6 0 0 1 9.3-5l1.5-1.5A8 8 0 0 0 4 12c0 4.4 3.6 8 8 8v3l4-4-4-4v3a6 6 0 0 1-6-6z"/></svg><span class="nav-label">Retrieve</span></a>
+    <a href="#/vulnerabilities" data-page="vulnerabilities" title="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3 2 21h20L12 3zm0 6 5.5 10h-11L12 9zm-1 3h2v4h-2v-4zm0 5h2v2h-2v-2z"/></svg><span class="nav-label">Alerts</span></a>
+    <a href="#/workspace" data-page="workspace" title="Fixes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m14.7 6.3 3 3-8.4 8.4H6.3v-3l8.4-8.4zM16.1 5l1.4-1.4a1 1 0 0 1 1.4 0l1.5 1.5a1 1 0 0 1 0 1.4L19 8 16.1 5z"/></svg><span class="nav-label">Fixes</span></a>
+    <a href="#/pulls" data-page="pulls" title="Pull requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4a3 3 0 0 1 1 5.8V14a3 3 0 1 1-2 0V9.8A3 3 0 0 1 7 4zm10 10.2V9.8A3 3 0 1 1 19 9v5.2a3 3 0 1 1-2 0zM7 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm10 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-10a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg><span class="nav-label">Pull requests</span></a>
+    <div class="nav-group">Records</div>
+    <a href="#/languages" data-page="languages" title="Languages"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm0 6h10v2H4v-2zm0 6h16v2H4v-2zm12-6h4v2h-4v-2z"/></svg><span class="nav-label">Languages</span></a>
+    <a href="#/intelligence" data-page="intelligence" title="Intelligence"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 19V9h3v10H5zm5 0V5h3v14h-3zm5 0v-7h3v7h-3z"/></svg><span class="nav-label">Intelligence</span></a>
+    <a href="#/compare" data-page="compare" title="Compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 7h11l-2-2 1.4-1.4L22.8 8l-5.4 4.4L16 11l2-2H7V7zm10 10H6l2 2-1.4 1.4L1.2 16l5.4-4.4L8 13l-2 2h11v2z"/></svg><span class="nav-label">Compare</span></a>
+    <a href="#/history" data-page="history" title="History"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5a7 7 0 1 1-6.3 4H3l3.5-4L10 9H7.8A5 5 0 1 0 12 7V5zm-1 4h2v4.2l3 1.8-1 1.7-4-2.4V9z"/></svg><span class="nav-label">History</span></a>
+    <a href="#/audit" data-page="audit" title="Audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 3h9l5 5v13H6V3zm8 1.5V9h4.5L14 4.5zM8 12h8v2H8v-2zm0 4h8v2H8v-2z"/></svg><span class="nav-label">Audit</span></a>
+  </nav>
+</aside>
+<div class="workspace">
+  <header class="topbar">
+    <button class="icon-btn menu-btn" id="menu" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 7h16v2H4V7zm0 4h16v2H4v-2zm0 4h16v2H4v-2z"/></svg></button>
+    <button class="icon-btn collapse-btn" id="collapse" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15 6 9 12l6 6 1.4-1.4L11.8 12l4.6-4.6z"/></svg></button>
+    <span id="repo"></span>
+  </header>
+  <main id="main" aria-live="polite">Loading…</main>
+</div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <script>
-// Readable names for alert statuses.
-const STATUS = { NOT_STARTED: "Not started", RUNNING: "Running", PR_CREATED: "PR created",
+const STATUS = { NOT_STARTED: "Not started", RUNNING: "Running", PR_CREATED: "Draft PR created",
   FALSE_POSITIVE: "False positive", NEEDS_HUMAN_REVIEW: "Needs human review", FAILED: "Failed" };
-// Readable names for pipeline step states.
+const REVIEW_DONE = ["RUNNING", "PR_CREATED", "FALSE_POSITIVE", "NEEDS_HUMAN_REVIEW", "FAILED"];
+const RESULT_DONE = ["PR_CREATED", "FALSE_POSITIVE", "NEEDS_HUMAN_REVIEW", "FAILED"];
+const RETRIEVAL = { analysis_detected: "GitHub CodeQL analysis detected", alerts_retrieved: "Existing alerts retrieved",
+  analysis_unavailable: "Analysis status unavailable" };
+const CHECK_STATUS = { PASSED: "Passed", FAILED: "Failed", SKIPPED: "Skipped", ERROR: "Error", NOT_CONFIGURED: "Not configured",
+  NOT_APPLICABLE: "Not applicable", NEEDS_HUMAN_REVIEW: "Needs human review", PENDING: "Pending", RUNNING: "Running" };
+const REVIEW = { ACCEPTED: "Accepted", REJECTED: "Rejected", REQUIRES_HUMAN_REVIEW: "Requires human review" };
 const STEP = { waiting: "Waiting", running: "In progress", done: "Done", failed: "Failed", skipped: "Skipped" };
-// Readable names for step outcomes.
 const RESULT = { REAL_ISSUE: "Real vulnerability", FALSE_POSITIVE: "False alarm", NEEDS_HUMAN_REVIEW: "Needs a person to decide",
   FIX_PROPOSED: "Change written", CANNOT_FIX: "No safe fix found", PASSED: "All checks passed", FAILED: "A check failed",
   ERROR: "A check couldn't run", ACCEPTED: "Accepted", REJECTED: "Rejected", REQUIRES_HUMAN_REVIEW: "Needs a person to decide" };
-// Title and trust reason for each validation check.
 const CHECKS = {
   policy: ["Change policy", "The change only touches the allowed files, stays small and hides nothing from scanners."],
   sandbox_apply: ["Change applies", "The proposed edit matches the real source code."],
-  compile: ["Code compiles", "The edited Python is syntactically valid."],
+  compile: ["Code compiles", "The edited source is syntactically valid."],
   ruff: ["Lint", "The edit adds no new lint problems such as undefined names."],
   tests: ["Regression tests", "Everything the test suite checked before still works."],
   codeql_rescan: ["CodeQL rescan", "GitHub's own CodeQL scanner analysed the fixed branch."],
   alert_resolved: ["Alert resolved", "CodeQL no longer finds the original vulnerability."],
   no_new_alerts: ["No new alerts", "The fix introduced no new medium or higher severity alerts."],
 };
-// Where every screen is drawn.
 const main = document.getElementById("main");
-// What each failed check means for the reader.
 const PROBLEMS = {
   policy: "The proposed change broke a safety rule.",
   sandbox_apply: "The proposed change didn't fit the source code.",
-  compile: "The edited code isn't valid Python.",
+  compile: "The edited code isn't valid for this language.",
   ruff: "The edit introduced new lint problems.",
   tests: "Some tests that worked before no longer work.",
   codeql_rescan: "CodeQL couldn't verify the fix.",
   alert_resolved: "CodeQL still finds the original vulnerability.",
   no_new_alerts: "The fix introduced another security alert.",
 };
-// Internal messages translated into plain language. The first match wins.
 const PLAIN = [
   [/holds an unaccepted change/, "The shared fix branch contains a change that wasn't accepted. Remove it on GitHub before fixing more alerts."],
   [/already resolved on/, "This alert is already fixed on the shared fix branch, so nothing was changed."],
@@ -159,6 +246,7 @@ const PLAIN = [
   [/branch \S+ moved from/, "Someone else changed the shared fix branch during this run, so SecureFix didn't overwrite it."],
   [/no room to describe/, "The shared pull request is full, so this fix was undone. Merge that pull request before adding more fixes."],
   [/cannot fix an alert reported on|no CodeQL result for alert/, "SecureFix can't safely use the shared fix branch for this alert."],
+  [/code-scanning\/alerts -> 403|Resource not accessible by personal access token/, "GitHub did not allow SecureFix to read CodeQL alerts for this repository."],
   [/(POST|PUT|PATCH) \S+ -> 403|push to .* failed: .*-> 403|PR creation failed: .*-> 403/, "GitHub rejected a write request, so SecureFix couldn't save the change there."],
   [/-> 401/, "GitHub didn't accept the configured credentials. Check the GitHub token."],
   [/-> 404/, "GitHub couldn't find what was requested, or the token can't see it."],
@@ -173,7 +261,8 @@ const PLAIN = [
   [/PR creation failed/, "The fix was verified, but GitHub didn't create the pull request."],
   [/could not download/, "SecureFix couldn't download the repository from GitHub."],
   [/reconstructed code/, "SecureFix couldn't confirm that the applied change matches the proposed one, so nothing was uploaded."],
-  [/only Python changes/, "SecureFix only fixes Python files."],
+  [/only Python, PHP, JavaScript, HTML, and CSS changes/, "SecureFix only fixes Python, PHP, JavaScript, HTML, and CSS files."],
+  [/only Python changes/, "SecureFix only fixes Python, PHP, JavaScript, HTML, and CSS files."],
   [/no regression tests/, "The repository has no tests, so SecureFix can't tell whether behaviour broke."],
   [/no passing regression tests/, "The repository has no passing tests, so SecureFix can't tell whether behaviour broke. Check that its dependencies are installed."],
   [/sandbox timeout/, "A check took too long and was stopped."],
@@ -187,15 +276,26 @@ const PLAIN = [
   [/^run not found|^result not found/, "This result couldn't be found."],
   [/^Request failed/, "Something went wrong with that request."],
   [/^cross-site request refused/, "The request was refused for security reasons. Reload the page and try again."],
+  [/read-only|authorized only/, "AI Fix is not authorized for this repository or branch."],
+  [/Two retrieval sessions/, "Compare needs two retrieval sessions. Retrieve existing alerts again after an earlier retrieval."],
+  [/History is unavailable|MySQL/, "History is unavailable because MySQL cannot be reached."],
+  [/Connect a GitHub repository/, "Connect a GitHub repository first."],
 ];
-// Headings for the reviewer's reasoning and labels for quote origins.
+const RECOVERY = [
+  [/Failed to fetch|NetworkError/, "Start the dashboard again, then reload this page."],
+  [/GITHUB_TOKEN is not set/, "Add a GitHub token, then try again."],
+  [/code-scanning\/alerts -> 403|Resource not accessible by personal access token/, "Connect a repository this token can read, or check the token permissions."],
+  [/OPENAI_API_KEY/, "Add an OpenAI key, then try again."],
+  [/Connect a GitHub repository|No repository/, "Open Repository and connect a GitHub URL."],
+  [/read-only|authorized only/, "Connect the authorized repository and branch before starting AI Fix."],
+  [/History is unavailable|MySQL/, "Check the MySQL settings, or continue using the local JSON records."],
+  [/Two retrieval sessions/, "Open Retrieve and collect existing alerts again."],
+];
 const REASONS = { vulnerability: "Vulnerability", code_change: "What changed", root_cause_correction: "How the cause was fixed",
   alternative_attack_paths: "Other ways to attack", functionality_preservation: "Effect on behaviour", validation_summary: "What the checks show" };
-const SOURCES = { original: "From the original code", modified: "From the fixed code", diff: "From the change itself" };
-// Shared page state.
-let config = { repo: "", max_attempts: 3 }, timer = null;
+const SOURCES = { original: "From the original code", modified: "From the proposed code", diff: "From the change itself" };
+let config = { repo: "", max_attempts: 3 }, timer = null, lastConnect = null;
 
-// Create a page element. Text is inserted as plain text, never as HTML.
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -208,7 +308,6 @@ function h(tag, props = {}, ...kids) {
   el.append(...kids.flat().filter(x => x != null && x !== false));
   return el;
 }
-// Call the dashboard API. Sending a body makes it a POST.
 async function api(path, body) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-SecureFix": "1" },
     body: JSON.stringify(body) } : {});
@@ -216,127 +315,162 @@ async function api(path, body) {
   if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`);
   return data;
 }
-// Small coloured label.
-const tag = (kind, text) => h("span", { class: `tag ${kind || ""}` }, text || kind || "none");
-// Label for an alert status.
-const status = s => tag(s, STATUS[s] || s);
-// Plain wording for an internal message, or null when none is known.
+const words = s => (s || "").replaceAll("_", " ").toLowerCase().replace(/^./, c => c.toUpperCase());
+const known = (map, value, missing = "Unknown") => value == null || value === "" ? missing : (map[value] || "Unknown");
+const tag = (kind, text) => h("span", { class: `tag ${kind || "UNKNOWN"}` }, text || "Unknown");
+const status = s => tag(STATUS[s] ? s : "UNKNOWN", known(STATUS, s));
 const plain = msg => (PLAIN.find(([re]) => re.test(msg || "")) || [])[1] || null;
-// Collapsed raw output for anyone who wants it.
+const recover = msg => (RECOVERY.find(([re]) => re.test(msg || "")) || [])[1] || null;
 const tech = raw => raw ? h("details", {}, h("summary", {}, "Technical details"), h("pre", { class: "out" }, raw)) : null;
-// Readable names for check ids listed in a message.
 const checkNames = msg => Object.keys(CHECKS).filter(k => msg.includes(`'${k}'`)).map(k => CHECKS[k][0]).join(", ");
-// Remove the internal downgrade note and restate it simply.
 const tidy = msg => (msg || "").replace(/\s*\[SecureFix: downgraded from ([A-Z_]+): ([\s\S]*)\]$/, (_, d, why) =>
   ` SecureFix sent this for human review instead of accepting the AI's "${words(d).toLowerCase()}" answer` +
   (/confidence/.test(why) ? ", because its confidence was too low." : ", because it wasn't backed by enough evidence."));
-// Red error message.
-const errorBox = msg => { const p = plain(msg); return h("div", { class: "notice error", role: "alert" }, p || msg, p ? tech(msg) : null); };
-// Turn a value like FIX_PROPOSED into 'Fix proposed'.
-const words = s => (s || "").replaceAll("_", " ").toLowerCase().replace(/^./, c => c.toUpperCase());
+function errorBox(msg) {
+  const p = plain(msg), next = recover(msg);
+  return h("div", { class: "notice error", role: "alert" }, p || msg || "Something went wrong.",
+    next ? h("p", { style: "margin:8px 0 0" }, next) : null, p || next ? tech(msg) : null);
+}
+function toast(message, kind) {
+  const item = h("div", { class: `toast ${kind || "success"}`, role: "status" }, message);
+  document.getElementById("toasts").append(item);
+  setTimeout(() => item.remove(), 4200);
+}
+function skeleton(rows = 3) {
+  return h("div", { class: "skeleton", "aria-hidden": "true" }, h("div", { class: "skel wide" }),
+    ...Array.from({ length: rows }, () => h("div", { class: "skel" })));
+}
+function emptyState(title, text, action) {
+  return h("div", { class: "empty" }, h("h2", { style: "margin-top:0" }, title), h("p", { class: "muted" }, text), action || null);
+}
+function pageHead(title, lead, action) {
+  return h("div", { class: "page-head" }, h("div", {}, h("h1", {}, title), lead ? h("p", { class: "muted" }, lead) : null), action || null);
+}
+function mount(...nodes) {
+  main.replaceChildren(...nodes.flat(Infinity).filter(node => node != null && node !== false));
+}
+function branchName(ref) { return (ref || "").replace(/^refs\/heads\//, ""); }
+function sameRef(a, b) { return !a || !b ? a === b : branchName(a) === branchName(b); }
+function repoFacts(cfg, sources) {
+  const configuredRepo = (sources && sources.remediation_repo) || cfg.repo || "";
+  const configuredRef = (sources && sources.remediation_ref) || cfg.ref || "";
+  const connectedRepo = (sources && sources.connected_repo) || cfg.connected_repo || "";
+  const connectedRef = (sources && sources.connected_ref) || cfg.connected_ref || "";
+  const connected = Boolean(connectedRepo);
+  const authorized = connected && Boolean(configuredRepo) && connectedRepo === configuredRepo && sameRef(connectedRef || configuredRef, configuredRef);
+  return { configuredRepo, configuredRef, connectedRepo, connectedRef, connected, authorized, readOnly: connected && !authorized };
+}
+function fact(label, value) { return h("div", { class: "fact" }, h("span", {}, label), value || "Not available"); }
+function triState(value, yes, no) { return value === true ? yes : value === false ? no : "Unknown"; }
+function parseHash() {
+  const raw = (location.hash || "#/").replace(/^#\/?/, "");
+  const [path, query = ""] = raw.split("?");
+  const parts = path.split("/").filter(Boolean);
+  return { page: parts[0] || "", id: parts[1], n: parts[2], params: new URLSearchParams(query) };
+}
+function markNav(page) {
+  const current = page === "investigate" || page === "run" ? "vulnerabilities" : page;
+  document.querySelectorAll(".nav a").forEach(link => {
+    const active = (link.dataset.page || "") === current;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  });
+}
+function setMenu(open) {
+  document.body.classList.toggle("menu-open", open);
+  document.getElementById("menu").setAttribute("aria-expanded", open ? "true" : "false");
+}
+function currentRepo(facts) { return facts.connectedRepo || ""; }
+function showRepo(facts) {
+  document.getElementById("repo").textContent = facts.connected
+    ? `Connected: ${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : ""}${facts.readOnly ? " · Read-only" : facts.authorized ? " · Authorized" : ""}`
+    : facts.configuredRepo ? `Configured: ${facts.configuredRepo}. No repository connected.` : "No repository connected";
+}
 
-// Screen 1: the alerts list.
 async function home() {
-  // Refresh settings and see whether a run is active.
   config = await api("/api/config");
-  // Placeholders filled once data arrives.
-  const list = h("div", {}, h("p", { class: "muted" }, "Loading alerts from GitHub…"));
-  const past = h("div");
-  // Page layout, with a link to any active run.
-  main.replaceChildren(
-    h("h1", {}, "Open CodeQL alerts"),
-    h("p", { class: "muted" }, "Select the alerts you want fixed. Each fix is checked and reviewed before a draft pull request is opened."),
+  const filters = parseHash().params;
+  const list = h("div", {}, skeleton(4));
+  const past = h("div", {}, skeleton(2));
+  mount(
+    pageHead("Alerts", "These are existing GitHub CodeQL alerts. Selecting them does not start a fix."),
     config.active_run ? h("div", { class: "notice" }, "A run is in progress. ", h("a", { href: `#/run/${config.active_run}` }, "View progress")) : "",
     list, h("h2", {}, "Past runs"), past);
-  // Load the latest past runs.
   api("/api/runs").then(runs => {
     past.replaceChildren(runs.length ? h("ul", { class: "runs" }, runs.slice(0, 10).map(r => h("li", {},
-      h("a", { href: `#/run/${r.run_id}` }, new Date(r.saved_at * 1000).toLocaleString()),
-      h("span", { class: "muted" }, `${r.alerts.length} alert${r.alerts.length === 1 ? "" : "s"}`),
-      h("span", {}, Object.entries(r.alerts.reduce((m, a) => (m[a.final_status] = (m[a.final_status] || 0) + 1, m), {}))
-        .map(([s, n]) => `${STATUS[s] || s}: ${n}`).join(", ") || "Nothing processed"))))
-      : h("p", { class: "muted" }, "No runs yet. Select an alert above to start the first one."));
+      h("a", { href: `#/run/${r.run_id}` }, r.saved_at ? new Date(r.saved_at * 1000).toLocaleString() : "Saved time unavailable"),
+      h("span", { class: "muted" }, `${(r.alerts || []).length} alert${(r.alerts || []).length === 1 ? "" : "s"}`),
+      h("span", {}, Object.entries((r.alerts || []).reduce((m, a) => (m[a.final_status] = (m[a.final_status] || 0) + 1, m), {}))
+        .map(([s, n]) => `${known(STATUS, s)}: ${n}`).join(", ") || "Nothing processed"))))
+      : emptyState("No saved runs", "Select alerts and open Fixes when you are ready to review a proposed change."));
   }).catch(e => past.replaceChildren(errorBox(e.message)));
-  // Load open alerts from GitHub.
   let alerts;
   try { alerts = await api("/api/alerts"); }
   catch (e) { list.replaceChildren(errorBox(e.message), h("button", { class: "plain", onclick: home }, "Try again")); return; }
-  // Nothing to fix.
-  if (!alerts.length) { list.replaceChildren(h("p", {}, "GitHub reports no open CodeQL alerts for this repository.")); return; }
+  if (!alerts.length) { list.replaceChildren(emptyState("No open alerts", "GitHub reports no open CodeQL alerts for the current repository.",
+    h("a", { class: "primary", href: "#/retrieve" }, "Retrieve existing alerts"))); return; }
 
-  // Alert numbers ticked by the user.
   const selected = new Set();
-  // Search box.
   const search = h("input", { type: "search", placeholder: "Search by issue, rule, file or number", "aria-label": "Search alerts" });
-  // Severity filter.
   const sev = h("select", { "aria-label": "Severity" }, h("option", { value: "" }, "All severities"),
     ["critical", "high", "medium", "low"].map(s => h("option", { value: s }, words(s))));
-  // Where fixes are tested.
+  const state = h("select", { "aria-label": "Status" }, h("option", { value: "" }, "All statuses"),
+    Object.keys(STATUS).map(s => h("option", { value: s }, STATUS[s])));
+  if (filters.get("severity")) sev.value = filters.get("severity");
+  if (filters.get("status")) state.value = filters.get("status");
   const warn = h("div", { class: "notice" }, "Fixes are tested on this computer with your user permissions before GitHub verifies them. Use only repositories you trust.");
-  // Button that starts a run.
   const go = h("button", { class: "primary", onclick: start });
-  // Space for start errors.
   const err = h("div");
-  // Select-all checkbox.
   const all = h("input", { type: "checkbox", "aria-label": "Select all shown alerts" });
-  // Table rows.
   const body = h("tbody");
-  // Alerts matching the search and severity filter.
   const shown = () => {
     const q = search.value.trim().toLowerCase().replace(/^#/, "");
     return alerts.filter(a => (!sev.value || a.security_severity_level === sev.value) &&
-      (!q || [a.number, a.rule_id, a.rule_description, a.location.path, ...a.cwe].join(" ").toLowerCase().includes(q)));
+      (!state.value || a.status === state.value) &&
+      (!q || [a.number, a.rule_id, a.rule_description, a.location && a.location.path, ...(a.cwe || [])].join(" ").toLowerCase().includes(q)));
   };
-  // Update the select-all checkbox and the start button.
   function sync() {
     const rows = shown(), n = rows.filter(a => selected.has(a.number)).length;
     all.checked = rows.length > 0 && n === rows.length; all.indeterminate = n > 0 && n < rows.length;
     go.disabled = !selected.size || !!config.active_run;
-    go.textContent = selected.size ? `Fix ${selected.size} alert${selected.size === 1 ? "" : "s"}` : "Select alerts to fix";
+    go.textContent = selected.size ? `Review ${selected.size} selected alert${selected.size === 1 ? "" : "s"}` : "Select alerts to review";
   }
-  // Redraw the table.
   function draw() {
     const rows = shown();
     body.replaceChildren(...(rows.length ? rows.map(a => {
-      const issue = a.rule_description || a.rule_id;
-      // Where an alert leads: live progress, its result, or nowhere.
+      const issue = a.rule_description || a.rule_id || "Issue unavailable";
       const target = a.status === "RUNNING" ? `#/run/${a.run_id}` : a.run_id ? `#/run/${a.run_id}/${a.number}` : null;
+      const loc = a.location ? `${a.location.path || "Path unavailable"}:${a.location.start_line ?? "?"}` : "Location unavailable";
       return h("tr", {},
         h("td", { class: "check" }, h("input", { type: "checkbox", checked: selected.has(a.number), "aria-label": `Select alert ${a.number}`,
           onchange: e => { e.target.checked ? selected.add(a.number) : selected.delete(a.number); sync(); } })),
-        h("td", {}, `#${a.number}`),
-        h("td", {}, target ? h("a", { href: target }, issue) : issue, h("span", { class: "sub code" }, a.rule_id)),
-        h("td", {}, tag(a.security_severity_level, a.security_severity_level ? words(a.security_severity_level) : "None")),
-        h("td", { class: "cwe" }, a.cwe.join(", ") || "–"),
-        h("td", { class: "code" }, `${a.location.path}:${a.location.start_line}`),
-        h("td", {}, target ? h("a", { href: target, "aria-label": `${STATUS[a.status]}: open alert ${a.number}` }, status(a.status)) : status(a.status)));
-    }) : [h("tr", {}, h("td", { colspan: "7", class: "muted" }, "No alerts match. Clear the search or severity filter."))]));
+        h("td", {}, `#${a.number}`, h("div", { class: "muted" }, a.instance_ref ? `GitHub ref: ${a.instance_ref}` : "GitHub ref unavailable",
+          a.requested_ref && a.ref_matches_request === false ? " Not an instance on the selected branch." : "")),
+        h("td", {}, h("a", { href: `#/investigate/${a.number}` }, issue), h("span", { class: "sub code" }, a.rule_id || "Rule unavailable"),
+          target ? h("div", {}, h("a", { href: target }, "Open saved result")) : ""),
+        h("td", {}, tag(a.security_severity_level, a.security_severity_level ? words(a.security_severity_level) : "Unknown")),
+        h("td", { class: "cwe" }, (a.cwe || []).join(", ") || "–"),
+        h("td", { class: "code" }, loc),
+        h("td", {}, target ? h("a", { href: target, "aria-label": `${known(STATUS, a.status)}: open alert ${a.number}` }, status(a.status)) : status(a.status)));
+    }) : [h("tr", {}, h("td", { colspan: "7", class: "muted" }, "No alerts match. Clear the search or filters."))]));
     sync();
   }
-  // Start a run for the selected alerts and open its progress.
   async function start() {
-    go.disabled = true; err.replaceChildren();
-    try { const r = await api("/api/runs", { alerts: [...selected] }); location.hash = `#/run/${r.run_id}`; }
-    catch (e) { err.replaceChildren(errorBox(e.message)); sync(); }
+    sessionStorage.setItem("securefix-selected", JSON.stringify([...selected].sort((a, b) => a - b)));
+    location.hash = "#/workspace";
   }
-  // Select or clear every alert currently shown.
   all.onchange = () => { shown().forEach(a => all.checked ? selected.add(a.number) : selected.delete(a.number)); draw(); };
-  // Redraw when a filter changes.
-  search.oninput = draw; sev.onchange = draw;
-  // Put the toolbar and table on the page.
-  list.replaceChildren(h("div", { class: "tools" }, search, sev, go), warn, err,
+  search.oninput = draw; sev.onchange = draw; state.onchange = draw;
+  list.replaceChildren(h("div", { class: "tools" }, search, sev, state, go), warn, err,
     h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", { class: "check" }, all),
       ["Alert", "Issue", "Severity", "CWE", "Location", "Status"].map(t => h("th", {}, t)))), body)));
   draw();
 }
 
-// Screen 2: progress of one run.
 async function run(id) {
-  const head = h("div"), lane = h("div", { class: "lane" });
-  main.replaceChildren(h("a", { href: "#/" }, "Back to alerts"), h("h1", { style: "margin-top:10px" }, "Run progress"), head, lane);
-  // Last response drawn, so unchanged progress keeps keyboard focus.
+  const head = h("div"), lane = h("div", { class: "lane" }, skeleton(3));
+  main.replaceChildren(h("a", { href: "#/vulnerabilities" }, "Back to alerts"), pageHead("Run progress", "SecureFix is working through the existing review and validation steps."), head, lane);
   let last = "";
-  // Fetch and draw progress until the run ends.
   const tick = async () => {
     if (!lane.isConnected) return;
     let r;
@@ -344,107 +478,98 @@ async function run(id) {
     const now = JSON.stringify(r);
     if (now === last) { timer = setTimeout(tick, 1500); return; }
     last = now;
-    // Header with how many alerts are finished.
-    const finished = r.alerts.filter(a => a.final_status).length;
+    const finished = (r.alerts || []).filter(a => a.final_status).length;
     head.replaceChildren(h("p", { class: "muted" }, r.state === "running"
-      ? `${finished} of ${r.alerts.length} finished. You can leave this page; the run continues.`
-      : `${finished} of ${r.alerts.length} finished.`), r.error ? h("div", { class: "notice error", role: "alert" }, `The run stopped. ${plain(r.error) || "An unexpected problem occurred."}`, tech(r.error)) : "");
-    // One numbered pipeline per alert.
-    lane.replaceChildren(...r.alerts.map(a => h("section", { class: "pipeline" },
+      ? `${finished} of ${(r.alerts || []).length} finished. You can leave this page; the run continues.`
+      : `${finished} of ${(r.alerts || []).length} finished.`), r.error ? h("div", { class: "notice error", role: "alert" }, `The run stopped. ${plain(r.error) || "An unexpected problem occurred."}`, tech(r.error)) : "");
+    lane.replaceChildren(...(r.alerts || []).map(a => h("section", { class: "pipeline" },
       h("div", { class: "phead" }, h("strong", {}, `Alert #${a.alert}`),
         a.final_status ? status(a.final_status) : h("span", { class: "muted" }, a.started ? "Working" : "Queued")),
       h("span", { class: "sub" }, a.attempt ? `Attempt ${a.attempt} of ${config.max_attempts}` : "No fix attempted yet"),
-      h("ol", { class: "steps" }, a.steps.map((s, i) => h("li", { class: s.state },
+      h("ol", { class: "steps" }, (a.steps || []).map((s, i) => h("li", { class: s.state },
         h("span", { class: "num" }, String(i + 1)),
         h("div", {}, h("div", {}, s.title), h("span", { class: "sub" }, s.note), s.detail ? h("span", { class: "sub" }, s.detail.includes(" ") ? plain(s.detail) || "This step stopped unexpectedly."
           : `Result: ${RESULT[s.detail] || words(s.detail)}`) : null),
-        h("span", { class: "sstate" }, STEP[s.state])))),
+        h("span", { class: "sstate" }, known(STEP, s.state))))),
       a.final_status ? h("p", { style: "margin:10px 0 0" }, h("a", { href: `#/run/${id}/${a.alert}` }, "Open result")) : null)));
-    // Check again in 1.5 seconds.
     if (r.state === "running" && lane.isConnected) timer = setTimeout(tick, 1500);
   };
   tick();
 }
 
-// Split a unified diff into before and after lines for each file.
 function sides(diff) {
   const files = []; let f, a = 0, b = 0, inHunk = false;
-  const lines = diff.replace(/\n$/, "").split("\n");
+  const lines = (diff || "").replace(/\n$/, "").split("\n");
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i], m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
-    // Start of a new file.
     if (l.startsWith("--- ") && (lines[i + 1] || "").startsWith("+++ ") && (!inHunk || l.startsWith("--- a/"))) {
       f = { path: lines[i + 1].slice(4).replace(/^b\//, ""), before: [], after: [] }; files.push(f); i++; inHunk = false; continue;
     }
     if (!f) continue;
-    // Start of a hunk. A gap marker separates hunks.
     if (m) { if (inHunk) { f.before.push({ gap: 1 }); f.after.push({ gap: 1 }); } a = +m[1]; b = +m[2]; inHunk = true; continue; }
-    // Ignore lines outside hunks and no-newline markers.
     if (!inHunk || l.startsWith("\\")) continue;
     const t = l.slice(1);
-    // Removed lines go before, added lines after, and context to both.
     if (l[0] === "-") f.before.push({ n: a++, t, k: "del" });
     else if (l[0] === "+") f.after.push({ n: b++, t, k: "add" });
     else { f.before.push({ n: a++, t }); f.after.push({ n: b++, t }); }
   }
   return files;
 }
-// Draw one side of the code comparison.
 const pane = (kind, title, rows) => h("div", { class: `side ${kind}` }, h("h3", {}, title),
   h("div", { class: "lines" }, rows.map(r => r.gap ? h("div", { class: "gap" }, "…")
     : h("div", { class: `ln ${r.k || ""}` }, h("span", {}, String(r.n)), h("span", {}, r.t || " ")))));
 
-// Draw one fix attempt: code, checks and review.
 function attemptView(at) {
   const fx = at.fix_proposal, v = at.validation_report, rv = at.review;
-  // The Fix Agent proposed nothing.
+  if (!fx) return h("div", { class: "notice" }, "No AI recommendation is available for this attempt.");
   if (fx.status === "CANNOT_FIX") {
     const p = plain(fx.cannot_fix_reason);
-    return h("div", { class: "notice" }, `No change was proposed. ${p || fx.cannot_fix_reason}`, p ? tech(fx.cannot_fix_reason) : null);
+    return h("div", { class: "notice" }, `No change was proposed. ${p || fx.cannot_fix_reason || ""}`, p ? tech(fx.cannot_fix_reason) : null);
   }
   const files = sides(fx.unified_diff);
-  // Code comparison, reasoning, checks and review.
   return h("div", {},
-    h("h2", {}, "Before and after"),
+    h("h2", {}, "Proposed recommendation"),
+    h("p", { class: "muted" }, "This is an AI recommendation. It is not an applied fix."),
     fx.explanation ? h("p", {}, fx.explanation.change_summary) : null,
     files.length ? files.map(f => h("div", {}, h("div", { class: "file" }, f.path),
-      h("div", { class: "pair" }, pane("before", "Before", f.before), pane("after", "After", f.after))))
-      : h("pre", { class: "out" }, fx.unified_diff),
+      h("div", { class: "pair" }, pane("before", "Before", f.before), pane("after", "Proposed", f.after))))
+      : h("pre", { class: "out" }, fx.unified_diff || "No diff saved."),
     fx.explanation ? [h("h2", {}, "Fix Agent's reasoning"), h("p", {}, fx.explanation.why_secure),
       h("p", { class: "muted" }, `Effect on behaviour: ${fx.explanation.functional_impact}`)] : null,
-    h("h2", {}, "Check results"),
-    v ? h("ul", { class: "checks" }, v.checks.map(c => {
-      // Readable check name and why it matters.
+    h("h2", {}, "Validation results"),
+    v && v.checks ? h("ul", { class: "checks" }, v.checks.map(c => {
       const [name, why] = CHECKS[c.name] || [c.name, ""];
       const tests = c.name === "tests" && /^(\d+) passed, (\d+) failed/.exec(c.details || "");
       const said = c.status === "PASSED" ? why + (tests ? ` ${tests[1]} passed, ${tests[2]} failed.` : "") :
         c.status === "SKIPPED" ? "Not run because an earlier check didn't pass." :
         c.status === "ERROR" ? plain(c.details) || "This check couldn't run, so the fix can't be trusted yet." :
+        ["NOT_CONFIGURED", "NOT_APPLICABLE", "NEEDS_HUMAN_REVIEW", "PENDING", "RUNNING"].includes(c.status)
+          ? "This check did not pass. A missing mandatory check is not a pass." :
         plain(c.details) || PROBLEMS[c.name] || "This check found a problem with the fix.";
-      return h("li", {}, h("div", {}, tag(c.status, words(c.status))), h("div", {},
-        h("strong", {}, name), h("div", {}, said), tech(c.details)));
+      return h("li", {}, h("div", {}, tag(c.status, known(CHECK_STATUS, c.status))), h("div", {},
+        h("strong", {}, name), h("div", {}, said),
+        c.duration_s != null ? h("div", { class: "muted" }, `Saved duration: ${c.duration_s}s`) : null,
+        tech(c.details)));
     })) : h("p", { class: "muted" }, "This change was not checked."),
     h("h2", {}, "Independent review"),
-    rv ? h("div", { class: "review" }, h("div", { class: "verdict", style: "margin-top:0" }, tag(rv.decision,
-        { ACCEPTED: "Accepted", REJECTED: "Rejected", REQUIRES_HUMAN_REVIEW: "Requires human review" }[rv.decision]),
-        h("span", { class: "muted" }, `${Math.round(rv.confidence * 100)}% confidence`)),
+    rv ? h("div", { class: "review" }, h("div", { class: "verdict", style: "margin-top:0" }, tag(rv.decision, known(REVIEW, rv.decision)),
+        h("span", { class: "muted" }, rv.confidence == null ? "Confidence unknown" : `${Math.round(rv.confidence * 100)}% confidence`)),
       h("p", { style: "margin-top:10px" }, rv.confidence === 0 ? plain(rv.summary) || tidy(rv.summary) : tidy(rv.summary)),
-      rv.issues.length ? h("ul", {}, rv.issues.map(i => h("li", {}, i))) : null,
+      (rv.issues || []).length ? h("ul", {}, rv.issues.map(i => h("li", {}, i))) : null,
       rv.reasoning ? Object.entries(REASONS).filter(([k]) => rv.reasoning[k]).map(([k, title]) =>
         h("p", {}, h("strong", {}, `${title}: `), rv.reasoning[k])) : null,
-      rv.code_evidence.map(e => h("blockquote", {}, h("span", { class: "code" }, e.code),
+      (rv.code_evidence || []).map(e => h("blockquote", {}, h("span", { class: "code" }, e.code),
         h("span", { class: "sub" }, `${SOURCES[e.source] ? `${SOURCES[e.source]} in ` : ""}${e.path}: ${e.reason}`))),
-      rv.validation_evidence.length ? h("span", { class: "sub" }, "Relied on: " + rv.validation_evidence.map(c => (CHECKS[c] || [c])[0]).join(", ")) : null)
+      (rv.validation_evidence || []).length ? h("span", { class: "sub" }, "Relied on: " + rv.validation_evidence.map(c => (CHECKS[c] || [c])[0]).join(", ")) : null)
       : h("p", { class: "muted" }, "Not reviewed. The review only runs once every check passes."));
 }
 
-// Why an alert ended without a pull request.
 function outcome(r) {
-  const why = r.status_reason || "", last = r.attempts.at(-1), names = checkNames(why);
-  const broken = last?.validation_report?.checks.find(c => c.status === "ERROR" || c.status === "FAILED");
+  const why = r.status_reason || "", last = (r.attempts || []).at(-1), names = checkNames(why);
+  const broken = last && last.validation_report && last.validation_report.checks.find(c => c.status === "ERROR" || c.status === "FAILED");
   let said = why;
   if (why.startsWith("Validation infrastructure error")) said = `${names || (broken && (CHECKS[broken.name] || [broken.name])[0]) || "A check"} couldn't run, so a person needs to look at this. ${broken && plain(broken.details) || ""}`;
-  else if (why.startsWith("Validation failed")) said = `None of the ${r.attempts.length} attempts passed every check. The last one failed at: ${names}.`;
+  else if (why.startsWith("Validation failed")) said = `None of the ${(r.attempts || []).length} attempts passed every check. The last one failed at: ${names}.`;
   else if (why.startsWith("Fix Agent returned CANNOT_FIX")) said = "The Fix Agent couldn't find a safe fix.";
   else if (why.startsWith("Unexpected error")) said = `An unexpected problem stopped this alert. ${plain(why) || ""}`;
   else if (why.startsWith("Could not read the alert context:")) said = why.includes("autofix unavailable")
@@ -453,54 +578,415 @@ function outcome(r) {
   else if (/^(Review Agent error|Fix Agent error|Post-fix review error)/.test(why)) said = `${plain(why) || "The AI model couldn't be used."} A person needs to look at this.`;
   else if (why.startsWith("PR blocked")) said = "No pull request was opened because the fix wasn't both verified and accepted.";
   else said = plain(why) || tidy(why);
-  return h("div", { class: "notice" }, said.trim(), said !== why ? tech(why) : null);
+  return h("div", { class: "notice" }, said.trim() || "No outcome reason was saved.", said !== why ? tech(why) : null);
 }
 
-// Screen 3: result of one alert.
 async function result(id, n) {
   let r;
   try { r = await api(`/api/runs/${id}/alerts/${n}`); }
-  catch (e) { main.replaceChildren(h("a", { href: "#/" }, "Back to alerts"), errorBox(e.message)); return; }
+  catch (e) { main.replaceChildren(h("a", { href: "#/vulnerabilities" }, "Back to alerts"), errorBox(e.message)); return; }
+  let pull = null;
+  try { pull = (await api("/api/pulls")).find(row => row.run_id === id && String(row.alert) === String(n)) || null; }
+  catch { pull = null; }
   const t = r.triage, view = h("div");
-  // Only https pull request links are shown.
   const prOk = r.pr && /^https:\/\//.test(r.pr.url);
-  // Picker to inspect earlier attempts.
   let picker = null;
-  if (r.attempts.length > 1) {
+  if ((r.attempts || []).length > 1) {
     picker = h("div", { class: "tools" }, h("label", { for: "att" }, "Showing"),
       h("select", { id: "att", onchange: e => view.replaceChildren(attemptView(r.attempts[e.target.value])) },
         r.attempts.map((a, i) => h("option", { value: String(i), selected: i === r.attempts.length - 1 }, `Attempt ${a.fix_proposal.attempt} of ${r.attempts.length}`))));
   }
-  // Show the latest attempt first.
-  view.replaceChildren(r.attempts.length ? attemptView(r.attempts.at(-1)) : h("p", { class: "muted", style: "margin-top:20px" }, "No code was changed for this alert."));
-  main.replaceChildren(
-    h("a", { href: `#/run/${id}` }, "Back to run"), h("h1", { style: "margin-top:10px" }, `Alert #${r.alert_number}`),
+  view.replaceChildren((r.attempts || []).length ? attemptView(r.attempts.at(-1)) : h("p", { class: "muted", style: "margin-top:20px" }, "No code was changed for this alert."));
+  mount(
+    h("a", { href: `#/run/${id}` }, "Back to run"),
+    pageHead(`Alert #${r.alert_number}`, "Finding, AI recommendation, validation, and human decision are shown separately."),
     r.rule_id ? h("span", { class: "sub code" }, r.rule_id) : "",
     h("div", { class: "verdict" }, status(r.final_status), prOk ? h("a", { class: "primary", href: r.pr.url, target: "_blank", rel: "noopener noreferrer" }, `Open draft PR #${r.pr.number}`) : null),
-    prOk ? h("p", { class: "muted" }, `${(r.status_reason || "").includes("added to the open draft PR") ? "This fix was added to the shared draft pull request. " : ""}Review the pull request on GitHub. SecureFix never merges changes.`) : outcome(r),
-    ...(t ? [h("h2", {}, t.verdict === "REAL_ISSUE" ? "What was wrong" : "What the Review Agent found"), h("p", {}, plain(t.vulnerability_summary) || tidy(t.vulnerability_summary)),
-      t.exploit_scenario ? h("p", {}, h("strong", {}, "How it could be abused: "), t.exploit_scenario) : "",
-      t.source || t.sink ? h("p", { class: "muted" }, `Untrusted input enters at ${t.source || "an unknown place"} and is used at ${t.sink || "an unknown place"}.`) : "",
-      t.evidence.length ? h("details", {}, h("summary", {}, "Show the lines behind this finding"),
-        t.evidence.map(e => h("blockquote", {}, h("span", { class: "code" }, `${e.path}:${e.line}`), e.reason))) : ""] : []),
-    picker || "", view);
+    h("section", { class: "panel" }, h("h2", { style: "margin-top:0" }, "Identified finding"),
+      t ? [h("p", {}, plain(t.vulnerability_summary) || tidy(t.vulnerability_summary) || "No finding summary saved."),
+        t.exploit_scenario ? h("p", {}, h("strong", {}, "How it could be abused: "), t.exploit_scenario) : "",
+        t.source || t.sink ? h("p", { class: "muted" }, `Untrusted input enters at ${t.source || "an unknown place"} and is used at ${t.sink || "an unknown place"}.`) : "",
+        (t.evidence || []).length ? h("details", {}, h("summary", {}, "Show the lines behind this finding"),
+          t.evidence.map(e => h("blockquote", {}, h("span", { class: "code" }, `${e.path}:${e.line}`), e.reason))) : ""]
+        : h("p", { class: "muted" }, "No saved finding summary for this alert.")),
+    prOk ? h("p", { class: "muted" }, `${(r.status_reason || "").includes("added to the open draft PR") ? "This recommendation was added to the shared draft pull request. " : ""}A draft pull request is not a merged fix. Review it on GitHub. SecureFix never merges changes.`) : outcome(r),
+    picker || "", view,
+    h("section", { class: "panel" }, h("h2", { style: "margin-top:0" }, "Human decision"),
+      pull ? h("p", {}, `AI accepted: ${pull.ai_accepted ? "Yes" : "No"}. Human approved: ${triState(pull.human_approved, "Yes", "No")}. Merged: ${triState(pull.merged, "Yes", "No")}.`)
+        : h("p", { class: "muted" }, prOk ? "Human approval and merge state are Unknown until GitHub review data is available." : "No draft pull request is saved for this alert.")));
 }
 
-// Choose a screen from the address: #/ , #/run/<id> or #/run/<id>/<alert>.
-async function route() {
-  // Stop polling for the previous screen.
-  clearTimeout(timer);
-  const [, page, id, n] = location.hash.split("/");
-  window.scrollTo(0, 0);
+function gettingStarted(facts, overview, alerts, runs, pulls) {
+  const reviewDone = Array.isArray(alerts) && alerts.some(a => REVIEW_DONE.includes(a.status));
+  const repo = currentRepo(facts) || facts.configuredRepo;
+  const resultDone = Array.isArray(runs) && runs.some(run => (!run.repo || !repo || run.repo === repo) &&
+    (run.alerts || []).some(a => RESULT_DONE.includes(a.final_status)));
+  const draftDone = (Array.isArray(pulls) && pulls.some(row => !repo || !row.repo || row.repo === repo)) ||
+    (Array.isArray(alerts) && alerts.some(a => a.status === "PR_CREATED"));
+  const steps = [
+    { title: "Connect repository", done: facts.connected, href: "#/repository", action: "Connect repository" },
+    { title: "Retrieve existing alerts", done: Boolean(overview && overview.retrieval), href: "#/retrieve", action: "Retrieve existing alerts" },
+    { title: "Review alerts", done: reviewDone, href: "#/vulnerabilities", action: "Review alerts" },
+    { title: "Review AI recommendation", done: resultDone, href: "#/workspace", action: "Open Fixes" },
+    { title: "Draft pull request", done: draftDone, href: "#/pulls", action: "Open pull requests" },
+  ];
+  const next = steps.find(step => !step.done);
+  if (!next) return h("p", { class: "muted" }, "Getting started is complete. A draft pull request, if present, is not merged.");
+  return h("section", { class: "panel" },
+    h("h2", { style: "margin-top:0" }, "Getting started"),
+    h("p", { class: "muted" }, "Each step is marked complete only from saved application data."),
+    h("ol", { class: "steps-guide" }, steps.map((step, i) => h("li", { class: step.done ? "done" : "" },
+      h("span", { class: "dot" }, step.done ? "✓" : String(i + 1)),
+      h("div", {}, h("strong", {}, step.title), h("div", { class: "muted" }, step.done ? "Complete" : "Not complete"))))),
+    facts.readOnly ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,
+    h("p", {}, h("a", { class: "primary", href: next.href }, next.action)));
+}
+
+async function overview() {
+  main.replaceChildren(pageHead("Overview", "SecureFix retrieves existing GitHub CodeQL results. It does not start a scan."), skeleton(4));
+  config = await api("/api/config");
+  const sources = await api("/api/sources").catch(() => null);
+  const data = await api("/api/overview");
+  const facts = repoFacts(config, sources);
+  const latest = await api("/api/retrievals/latest").catch(() => null);
+  const retrievalMatches = Boolean(latest && facts.connectedRepo && latest.repo === facts.connectedRepo);
+  let alerts = null, runs = null, pulls = null, alertError = "", runError = "", pullError = "";
+  try { alerts = await api("/api/alerts"); } catch (e) { alertError = e.message; }
+  try { runs = await api("/api/runs"); } catch (e) { runError = e.message; }
+  try { pulls = await api("/api/pulls"); } catch (e) { pullError = e.message; }
+  const retrieval = retrievalMatches ? data.retrieval : null;
+  const severity = retrievalMatches ? data.severity : null;
+  const total = severity ? severity.critical + severity.high + severity.medium + severity.low : null;
+  const draftCount = Array.isArray(alerts) ? alerts.filter(a => a.status === "PR_CREATED").length : null;
+  const openCount = Array.isArray(alerts) ? alerts.filter(a => a.status !== "PR_CREATED").length : null;
+  const maxSev = severity ? Math.max(1, severity.critical, severity.high, severity.medium, severity.low) : 1;
+  mount(
+    pageHead("Overview", "See the current repository, existing findings, and the next safe action."),
+    h("p", { class: "muted" }, data.note || "Counts come from the latest retrieval and saved run files. SecureFix did not start a scan."),
+    h("section", { class: "stack" },
+      h("div", { class: "facts" },
+        fact("Configured repository", facts.configuredRepo ? `${facts.configuredRepo}${facts.configuredRef ? ` (${branchName(facts.configuredRef)})` : ""}` : "Not available"),
+        fact("Connected repository", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : ""}` : "No repository connected"),
+        fact("Authorization", !facts.connected ? "Not available" : facts.authorized ? "Authorized for AI Fix" : "Read-only"),
+        fact("Latest retrieval", retrieval ? known(RETRIEVAL, retrieval.status, retrieval.label || "Unknown") : "None yet for this repository")),
+      gettingStarted(facts, { retrieval }, alerts, runs, pulls)),
+    h("h2", {}, "Security metrics"),
+    h("div", { class: "cards" },
+      h("a", { class: "metric", href: "#/vulnerabilities" }, "Retrieved findings", h("strong", {}, retrieval ? String(retrieval.alert_count) : "—")),
+      h("a", { class: "metric", href: "#/vulnerabilities?status=PR_CREATED" }, "Draft PR created", h("strong", {}, draftCount == null ? "Unknown" : String(draftCount))),
+      h("a", { class: "metric", href: "#/vulnerabilities?status=NOT_STARTED" }, "Not started", h("strong", {}, Array.isArray(alerts) ? String(alerts.filter(a => a.status === "NOT_STARTED").length) : "Unknown")),
+      h("a", { class: "metric", href: "#/history" }, "Saved runs", h("strong", {}, data.saved_runs == null ? "Unknown" : String(data.saved_runs)))),
+    severity ? h("div", { class: "panel" }, h("h3", {}, "Severity distribution"),
+      h("div", { class: "bars" }, ["critical", "high", "medium", "low"].map(level => h("a", { class: "bar-row", href: `#/vulnerabilities?severity=${level}`, style: "text-decoration:none;color:inherit" },
+        h("span", {}, words(level)), h("span", { class: "track" }, h("span", { class: `fill ${level}`, style: `width:${Math.round((severity[level] / maxSev) * 100)}%` })),
+        h("span", {}, String(severity[level]))))),
+      h("p", { class: "muted" }, `Latest retrieval total: ${total}.`))
+      : emptyState("No retrieval yet", "Retrieve existing alerts to see severity counts.", h("a", { class: "primary", href: "#/retrieve" }, "Retrieve existing alerts")),
+    alertError ? errorBox(alertError) : openCount == null ? null : h("p", { class: "muted" }, `${openCount} current alerts are not marked Draft PR created.`),
+    h("h2", {}, "Recent activity"),
+    h("div", { class: "cards" },
+      h("div", { class: "panel" }, h("h3", {}, "Latest retrieval"),
+        retrieval ? h("p", {}, `${retrieval.label || known(RETRIEVAL, retrieval.status)}. Alerts: ${retrieval.alert_count ?? "Unknown"}.`) : h("p", { class: "muted" }, "No retrieval session yet for this repository.")),
+      h("div", { class: "panel" }, h("h3", {}, "Saved runs"),
+        runError ? errorBox(runError) : runs && runs.length ? h("ul", { class: "runs" }, runs.slice(0, 5).map(r => h("li", {},
+          h("a", { href: `#/run/${r.run_id}` }, r.saved_at ? new Date(r.saved_at * 1000).toLocaleString() : r.run_id),
+          h("span", { class: "muted" }, r.repo || "Repository unknown")))) : h("p", { class: "muted" }, "No saved runs yet.")),
+      h("div", { class: "panel" }, h("h3", {}, "Pull requests"),
+        pullError ? errorBox(pullError) : pulls && pulls.length ? h("ul", { class: "runs" }, pulls.slice(0, 5).map(row => h("li", {},
+          h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.url || "Pull request"),
+          h("span", {}, `Alert #${row.alert}. Merged: ${triState(row.merged, "Yes", "No")}.`)))) : h("p", { class: "muted" }, "No saved pull requests."))));
+}
+
+async function repository() {
+  main.replaceChildren(pageHead("Repository", "Connect an HTTPS GitHub repository URL. Connecting a repository does not authorize code execution."), skeleton(3));
+  const sources = await api("/api/sources");
+  config = await api("/api/config");
+  const latest = await api("/api/retrievals/latest").catch(() => null);
+  const facts = repoFacts(config, sources);
+  showRepo(facts);
+  const lastRetrieval = latest && latest.repo === facts.connectedRepo ? (latest.label || known(RETRIEVAL, latest.status)) : "Not available";
+  const url = h("input", { id: "repo-url", type: "url", required: true, placeholder: "https://github.com/owner/repo",
+    value: facts.connectedRepo ? `https://github.com/${facts.connectedRepo}` : "" });
+  const branch = h("input", { id: "repo-branch", type: "text", required: true, placeholder: "main",
+    value: branchName(facts.connectedRef || facts.configuredRef) });
+  const statusBox = h("div");
+  const connect = h("button", { class: "primary", type: "button" }, "Validate and connect");
+  connect.onclick = async () => {
+    if (!url.value.trim() || !branch.value.trim()) { statusBox.replaceChildren(errorBox("Enter a repository URL and branch.")); return; }
+    connect.disabled = true;
+    try {
+      const result = await api("/api/sources/github", { url: url.value, branch: branch.value });
+      lastConnect = result;
+      statusBox.replaceChildren(h("div", { class: result.read_only ? "notice" : "notice success" },
+        `${result.repo} on ${result.ref}. Visibility: ${result.visibility || "Unknown"}. ${result.read_only ? "Connected and read-only. AI Fix is not authorized for this repository or branch." : "This is the authorized remediation repository and branch."}`));
+      toast(result.read_only ? "Repository connected as read-only." : "Authorized repository connected.", result.read_only ? "" : "success");
+      await repository();
+    } catch (e) { statusBox.replaceChildren(errorBox(e.message)); connect.disabled = false; }
+  };
+  mount(
+    pageHead("Repository", "Connect an HTTPS GitHub repository URL. Connecting a repository does not authorize code execution."),
+    h("div", { class: "facts" },
+      fact("Configured repository", facts.configuredRepo || "Not available"),
+      fact("Connected repository", facts.connected ? facts.connectedRepo : "No repository connected"),
+      fact("Provider", facts.connected ? "GitHub" : "Not available"),
+      fact("Branch", facts.connected ? (branchName(facts.connectedRef) || "Not available") : "Not available"),
+      fact("Visibility", lastConnect && lastConnect.repo === facts.connectedRepo ? (lastConnect.visibility || "Unknown") : "Not available"),
+      fact("Authorization", !facts.connected ? "Not available" : facts.authorized ? "Authorized for AI Fix" : "Read-only"),
+      fact("Last retrieval", lastRetrieval)),
+    facts.readOnly ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,
+    !facts.connected ? emptyState("No repository connected", "Connect a public GitHub repository to retrieve existing alerts.") : null,
+    h("form", { class: "tools", onsubmit: e => { e.preventDefault(); connect.click(); } },
+      h("label", { class: "field", for: "repo-url" }, h("span", {}, "Repository URL ", h("span", { class: "req" }, "required")), url),
+      h("label", { class: "field", for: "repo-branch" }, h("span", {}, "Branch ", h("span", { class: "req" }, "required")), branch),
+      connect),
+    statusBox);
+}
+
+async function retrieve() {
+  const statusBox = h("div", {}, h("p", { class: "muted" }, "SecureFix retrieves existing GitHub CodeQL analyses and alerts. It does not start a scan."));
+  const button = h("button", { class: "primary", type: "button" }, "Retrieve existing results");
+  button.onclick = async () => {
+    button.disabled = true;
+    statusBox.replaceChildren(h("p", { class: "muted" }, "Retrieving existing GitHub results…"), skeleton(2));
+    try {
+      const session = await api("/api/retrievals", {});
+      statusBox.replaceChildren(
+        h("p", {}, session.label || known(RETRIEVAL, session.status)),
+        h("p", { class: "muted" }, session.note || "SecureFix retrieved existing GitHub CodeQL results. It did not start a scan."),
+        h("p", {}, `Alerts: ${session.alert_count ?? "Unknown"}. Analyses returned: ${session.analysis_count ?? "Unknown"}. Persistence: ${session.persistence || "Unknown"}.`),
+        session.status === "analysis_unavailable" ? h("p", { class: "notice" }, "Analysis status is unavailable. Existing alerts may still have been retrieved.") : "",
+        session.persistence === "incomplete" ? h("p", { class: "notice" }, "History was not fully saved. This retrieval is not complete in MySQL.") : "");
+      toast("Existing alerts retrieved.");
+    } catch (e) { statusBox.replaceChildren(errorBox(e.message)); }
+    button.disabled = false;
+  };
+  main.replaceChildren(pageHead("Retrieve existing results", "SecureFix does not start a scan."), statusBox, button,
+    h("p", {}, h("a", { class: "plain", href: "#/vulnerabilities" }, "Open alerts")));
+}
+
+async function history() {
+  main.replaceChildren(pageHead("History", "Saved retrieval and remediation records."), skeleton(3));
   try {
+    const data = await api("/api/history");
+    main.replaceChildren(
+      pageHead("History", "Saved retrieval and remediation records."),
+      data.incomplete ? h("p", { class: "notice" }, "Some records are incomplete because a database write failed.") : "",
+      h("h2", {}, "Retrieval sessions"),
+      data.retrievals && data.retrievals.length ? h("ul", { class: "runs" }, data.retrievals.map(r => h("li", {},
+        `${r.repo || "Repository unknown"} ${r.requested_ref || ""}`.trim(),
+        h("span", {}, known(RETRIEVAL, r.status, r.status || "Unknown")),
+        r.artifact_path ? h("details", {}, h("summary", {}, "Artifact path"), h("div", { class: "muted code" }, r.artifact_path)) : "")))
+        : emptyState("No retrieval sessions", "Retrieve existing alerts to create the first history record."),
+      h("h2", {}, "Remediation runs"),
+      data.runs && data.runs.length ? h("ul", { class: "runs" }, data.runs.map(r => h("li", {},
+        h("a", { href: `#/run/${r.run_id}` }, r.run_id), ` ${r.repo || "Repository unknown"}`,
+        r.json_path ? h("details", {}, h("summary", {}, "Record path"), h("div", { class: "muted code" }, r.json_path)) : "")))
+        : emptyState("No remediation runs", "Saved runs appear here after a confirmed AI Fix."));
+  } catch (e) {
+    main.replaceChildren(pageHead("History"), errorBox(e.message || "History is unavailable because MySQL cannot be reached."));
+  }
+}
+
+function tabs(names, panels) {
+  const bar = h("div", { class: "tabs" });
+  const body = h("div");
+  const buttons = names.map((name, i) => h("button", { class: "plain", type: "button", "aria-selected": i === 0 ? "true" : "false",
+    onclick: () => { buttons.forEach((b, j) => b.setAttribute("aria-selected", j === i ? "true" : "false")); body.replaceChildren(panels[i]); } }, name));
+  bar.replaceChildren(...buttons);
+  body.replaceChildren(panels[0]);
+  return h("div", {}, bar, body);
+}
+
+async function investigate(number) {
+  main.replaceChildren(pageHead(`Alert #${number}`), skeleton(3));
+  try {
+    const data = await api(`/api/alerts/${number}/investigation`);
+    const alert = data.alert || {};
+    const finding = h("div", {},
+      h("p", {}, alert.rule_id || "Rule unavailable"),
+      h("p", {}, alert.message || "No alert message saved."),
+      h("p", { class: "muted" }, `${data.repo || "Repository unknown"} ${data.ref || ""} ${alert.location ? `${alert.location.path}:${alert.location.start_line}` : ""}`),
+      h("p", { class: "muted" }, data.note));
+    const path = (data.data_flow || []).length ? h("ol", {}, data.data_flow.map(step =>
+      h("li", {}, h("strong", {}, step.kind), ` ${step.path}:${step.start_line}`,
+        h("div", { class: "muted" }, step.message || ""),
+        step.snippet ? h("pre", { class: "out" }, step.snippet) : "")))
+      : h("p", {}, "Attack path unavailable. SecureFix does not invent flow steps.");
+    const code = h("div", {}, (data.code_context || []).map(snippet =>
+      h("div", {}, h("div", { class: "file" }, `${snippet.path}:${snippet.start_line}-${snippet.end_line}`),
+        h("pre", { class: "out" }, snippet.content))),
+      data.context_truncated ? h("p", { class: "notice" }, "Context was truncated to the configured file limit.") : "");
+    const review = h("div", {},
+      h("h3", {}, "AI review"),
+      data.triage ? h("p", {}, data.triage.vulnerability_summary || data.triage.verdict || "Triage saved.") : h("p", { class: "muted" }, "No saved triage for this alert."),
+      h("h3", {}, "Human decision"),
+      data.review ? h("p", {}, data.review.summary || known(REVIEW, data.review.decision)) : h("p", { class: "muted" }, "No saved post-fix review for this alert."));
+    main.replaceChildren(
+      h("a", { href: "#/vulnerabilities" }, "Back to alerts"),
+      pageHead(`Investigation of alert #${number}`, `Context source: ${data.context_source || "Unknown"}. Attack path: ${data.attack_path || "Unknown"}.`),
+      tabs(["Finding", "Attack path", "Code context", "Review"], [finding, path, code, review]),
+      h("details", {}, h("summary", {}, "Advanced technical information"),
+        h("p", { class: "muted" }, "Attack-path steps come from saved SARIF data flow. Missing steps stay unavailable.")),
+      h("p", {}, h("a", { class: "plain", href: "#/workspace" }, "Open Fixes")));
+  } catch (e) { main.replaceChildren(h("a", { href: "#/vulnerabilities" }, "Back to alerts"), errorBox(e.message)); }
+}
+
+async function workspace() {
+  config = await api("/api/config");
+  const sources = await api("/api/sources").catch(() => null);
+  const facts = repoFacts(config, sources);
+  const selected = JSON.parse(sessionStorage.getItem("securefix-selected") || "[]");
+  const err = h("div");
+  const findings = h("div", {}, selected.length ? skeleton(2) : emptyState("No alerts selected", "Select alerts first. Selecting them does not start a fix.",
+    h("a", { class: "primary", href: "#/vulnerabilities" }, "Review alerts")));
+  mount(
+    pageHead("Fixes", "Review each finding before starting an AI fix. Selecting alerts does not start a fix."),
+    facts.readOnly ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,
+    findings, err);
+  if (!selected.length) return;
+  const blocks = [];
+  for (const number of selected) {
+    try {
+      const data = await api(`/api/alerts/${number}/investigation`);
+      const alert = data.alert || {};
+      blocks.push(h("div", { class: "card" }, h("strong", {}, `#${number} ${alert.rule_id || ""}`),
+        h("p", {}, alert.message || "Finding details unavailable."),
+        h("p", {}, h("a", { href: `#/investigate/${number}` }, "Open investigation"))));
+    } catch (e) {
+      blocks.push(h("div", { class: "notice" }, `#${number}: ${plain(e.message) || e.message}`));
+    }
+  }
+  const repo = config.repo, ref = config.ref;
+  const start = h("button", { class: "primary", type: "button" }, "Start AI Fix");
+  start.onclick = () => {
+    if ((config.connected_repo || repo) !== repo || (config.connected_ref || ref) !== ref) {
+      err.replaceChildren(errorBox("This repository is read-only. Remediation is authorized only for the configured repository and branch."));
+      return;
+    }
+    const confirmBtn = h("button", { class: "primary", type: "button" }, "Confirm and start fix");
+    confirmBtn.onclick = async () => {
+      confirmBtn.disabled = true;
+      try {
+        const confirmed = await api("/api/runs/confirm", { repo, ref, alerts: selected });
+        const r = await api("/api/runs", { alerts: selected, repo, ref, confirmation_id: confirmed.confirmation_id });
+        location.hash = `#/run/${r.run_id}`;
+      } catch (e) { err.replaceChildren(errorBox(e.message)); confirmBtn.disabled = false; }
+    };
+    err.replaceChildren(h("div", { class: "confirm", role: "dialog", "aria-labelledby": "confirm-title" },
+      h("h2", { id: "confirm-title", style: "margin-top:0" }, "Confirm AI Fix"),
+      h("p", {}, `Confirm remediation for ${repo} on ${ref}: alerts ${selected.join(", ")}.`),
+      h("p", { class: "muted" }, "This starts analysis and validation. It does not merge a pull request."),
+      confirmBtn, " ", h("button", { class: "plain", type: "button", onclick: () => err.replaceChildren() }, "Cancel")));
+    confirmBtn.focus();
+  };
+  findings.replaceChildren(...blocks, h("p", {}, start));
+}
+
+async function languages() {
+  main.replaceChildren(pageHead("Languages"), skeleton(3));
+  const adapters = await api("/api/adapters");
+  let detected = null, detectError = "";
+  try { detected = await api("/api/languages"); } catch (e) { detectError = e.message; }
+  main.replaceChildren(
+    pageHead("Languages", "Validation support for the current repository."),
+    h("p", {}, adapters.isolation && adapters.isolation.reason || "Isolation status unavailable."),
+    h("p", { class: "muted" }, adapters.codeql_cli && adapters.codeql_cli.reason || "CodeQL CLI status unavailable."),
+    detectError ? errorBox(detectError) : h("p", {}, `Detected: ${Object.keys((detected && detected.languages) || {}).join(", ") || "none"}`),
+    h("ul", { class: "runs" }, (adapters.adapters || []).map(item => h("li", {},
+      `${item.language}: ${item.supported ? "supported on the approved repository" : "not supported"}. ${item.reason || ""}`))));
+}
+
+async function pulls() {
+  main.replaceChildren(pageHead("Pull requests"), skeleton(2));
+  try {
+    const rows = await api("/api/pulls");
+    main.replaceChildren(pageHead("Pull requests", "AI accepted, human approved, and merged are different states. SecureFix never merges."),
+      rows.length ? h("ul", { class: "runs" }, rows.map(row => h("li", {},
+        h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.url || "Pull request"),
+        ` Alert #${row.alert}.`,
+        tag(row.ai_accepted ? "ACCEPTED" : "UNKNOWN", row.ai_accepted ? "AI accepted" : "AI not accepted"),
+        tag(row.human_approved === true ? "ACCEPTED" : row.human_approved === false ? "REJECTED" : "UNKNOWN", `Human approved: ${triState(row.human_approved, "Yes", "No")}`),
+        tag(row.merged === true ? "PASSED" : "UNKNOWN", `Merged: ${triState(row.merged, "Yes", "No")}`))))
+        : emptyState("No saved pull requests", "A draft pull request appears here only after a validated recommendation is opened on GitHub."));
+  } catch (e) { main.replaceChildren(pageHead("Pull requests"), errorBox(e.message)); }
+}
+
+async function intelligence() {
+  main.replaceChildren(pageHead("Security intelligence"), skeleton(2));
+  try {
+    const data = await api("/api/intelligence");
+    main.replaceChildren(pageHead("Security intelligence", data.note),
+      h("div", { class: "cards" },
+        h("div", { class: "card" }, `Findings (${data.finding_denominator || "latest retrieval"})`, h("strong", {}, data.findings_available ? String(data.findings) : "Unavailable")),
+        h("div", { class: "card" }, `Saved results (${data.run_denominator || "saved alert results"})`, h("strong", {}, data.runs == null ? "Unknown" : String(data.runs))),
+        h("div", { class: "card" }, `Accepted rate (${data.accepted_rate_denominator || "saved alert results"})`,
+          h("strong", {}, data.accepted_rate == null ? "Unavailable" : String(data.accepted_rate)))));
+  } catch (e) { main.replaceChildren(pageHead("Security intelligence"), errorBox(e.message)); }
+}
+
+async function compare() {
+  main.replaceChildren(pageHead("Retrieval comparison"), skeleton(3));
+  try {
+    const data = await api("/api/compare");
+    const block = (title, rows) => h("div", { class: "panel" }, h("h2", {}, `${title}: ${(rows || []).length}`),
+      rows && rows.length ? h("ul", {}, rows.map(row => h("li", {}, row.identity || `${row.repo || ""} ${row.rule_id || ""}`))) : h("p", {}, "None."));
+    main.replaceChildren(pageHead("Retrieval comparison", "This compares saved retrieval sessions. SecureFix did not start a scan."),
+      h("p", { class: "muted" }, "Identity is repository, rule, path, and line."),
+      block("Newly detected", data.newly_detected), block("Resolved", data.resolved), block("Persistent", data.persistent));
+  } catch (e) { main.replaceChildren(pageHead("Retrieval comparison"), errorBox(e.message)); }
+}
+
+async function audit() {
+  main.replaceChildren(pageHead("Audit history"), skeleton(2));
+  try {
+    const data = await api("/api/audit");
+    main.replaceChildren(pageHead("Audit history", data.note),
+      h("p", {}, `Database: ${data.database || "Unknown"}.`),
+      data.events && data.events.length ? h("ul", { class: "runs" }, data.events.map(event => h("li", {}, `${event.kind || "event"} ${event.id || ""}`,
+        event.path ? h("details", {}, h("summary", {}, "Path"), h("div", { class: "muted code" }, event.path)) : "")))
+        : emptyState("No local audit artifacts", "Audit records appear after retrievals or remediation runs."));
+  } catch (e) { main.replaceChildren(pageHead("Audit history"), errorBox(e.message)); }
+}
+
+let routeChain = Promise.resolve();
+function route() {
+  const hash = location.hash;
+  routeChain = routeChain.then(() => renderRoute(hash), () => renderRoute(hash));
+  return routeChain;
+}
+async function renderRoute(hash) {
+  if (location.hash !== hash && hash !== "") return;
+  clearTimeout(timer);
+  const { page, id, n } = parseHash();
+  window.scrollTo(0, 0);
+  setMenu(false);
+  markNav(page);
+  try {
+    config = await api("/api/config");
     if (page === "run" && id) await (n ? result(id, n) : run(id));
-    else await home();
-    document.getElementById("repo").textContent = config.repo ? config.repo + (config.ref ? ` (${config.ref.replace("refs/heads/", "")})` : "") : "No repository set";
+    else if (page === "repository") await repository();
+    else if (page === "retrieve") await retrieve();
+    else if (page === "vulnerabilities") await home();
+    else if (page === "investigate" && id) await investigate(id);
+    else if (page === "workspace") await workspace();
+    else if (page === "languages") await languages();
+    else if (page === "pulls") await pulls();
+    else if (page === "intelligence") await intelligence();
+    else if (page === "compare") await compare();
+    else if (page === "audit") await audit();
+    else if (page === "history") await history();
+    else await overview();
+    showRepo(repoFacts(config, null));
   } catch (e) { main.replaceChildren(errorBox(e.message)); }
 }
-// Redraw when the address changes.
+document.getElementById("menu").onclick = () => setMenu(!document.body.classList.contains("menu-open"));
+document.getElementById("collapse").onclick = () => {
+  const collapsed = document.body.classList.toggle("collapsed");
+  document.getElementById("collapse").setAttribute("aria-expanded", collapsed ? "false" : "true");
+  document.getElementById("collapse").setAttribute("aria-label", collapsed ? "Expand navigation" : "Collapse navigation");
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); });
 window.addEventListener("hashchange", route);
-// Load settings, then show the first screen.
 api("/api/config").then(c => { config = c; route(); }).catch(e => main.replaceChildren(errorBox(e.message)));
 </script>
 </body>

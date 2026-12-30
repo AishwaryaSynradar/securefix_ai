@@ -15,6 +15,7 @@ dependencies = [
     "requests>=2.31",
     "fastapi>=0.110",
     "uvicorn>=0.29",
+    "pymysql>=1.1",
 ]
 
 [project.optional-dependencies]
@@ -27,7 +28,7 @@ securefix = "securefix.cli:main"
 include = ["securefix*"]
 
 [tool.setuptools.package-data]
-securefix = ["prompts/*.md", "web/*.html"]
+securefix = ["prompts/*.md", "web/*.html", "validation/*.cjs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

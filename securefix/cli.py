@@ -107,7 +107,8 @@ def cmd_triage(args, settings: Settings) -> int:
 
 # Hide configured secrets in text.
 def mask(settings: Settings, text: str) -> str:
-    for secret in (getattr(settings, "openai_api_key", ""), getattr(settings, "github_token", "")):
+    for secret in (getattr(settings, "openai_api_key", ""), getattr(settings, "github_token", ""),
+                   getattr(settings, "mysql_password", "")):
         if secret:
             text = text.replace(secret, "***")
     return text
@@ -174,7 +175,8 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
                # Optional callbacks report progress to the caller.
                alerts: list[dict], run_id: str, on_start=lambda number: None, on_record=lambda line: None) -> Path:
     # Context builder.
-    builder = ContextBuilder(client)
+    builder = ContextBuilder(client, getattr(settings, "context_window", 15),
+                             getattr(settings, "context_max_lines", 200))
     # Run output folder.
     out = settings.runs_dir / run_id
     # Create it up front.
@@ -228,6 +230,12 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
             raise GitHubError(orchestrator.stopped)
     # Save the summary (also for an empty run).
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    # Keep the JSON record even if MySQL history cannot be written.
+    try:
+        from securefix.store import record_run
+        record_run(settings, run_id, repo, getattr(settings, "target_ref", "") or "")
+    except Exception:
+        pass
     # Return the output folder.
     return out
 
@@ -237,6 +245,10 @@ def cmd_run(args, settings: Settings) -> int:
     # Warn that local mode has no isolation.
     print("WARNING: target code runs on this machine as your user. Use only trusted repositories.",
           file=sys.stderr)
+    # Remediation stays on the runtime authorized repository.
+    if settings.target_repo and args.repo != settings.target_repo:
+        print(f"error: remediation is authorized only for {settings.target_repo}", file=sys.stderr)
+        return 2
     # GitHub client.
     client = _github(settings)
     # Full pipeline.

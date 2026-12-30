@@ -152,7 +152,7 @@ def test_cli_saves_context_and_keeps_existing_record(tmp_path, alert_context, mo
     from securefix.config import load_settings
     settings = dataclasses.replace(load_settings(), runs_dir=tmp_path)
     builder = type("B", (), {"build": lambda self, *a: alert_context})
-    monkeypatch.setattr(cli, "ContextBuilder", lambda c: builder())
+    monkeypatch.setattr(cli, "ContextBuilder", lambda *a, **k: builder())
 
     class Boom:
         def run(self, ctx):

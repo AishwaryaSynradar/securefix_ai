@@ -94,7 +94,7 @@ def test_fix_proposed(fix_request, fix_proposal):
     assert proposal.status is FixStatus.FIX_PROPOSED
     assert proposal.alert_number == 1
     assert proposal.attempt == 1
-    assert proposal.prompt_version == "fix-v2"
+    assert proposal.prompt_version == "fix-v3"
     assert proposal.unified_diff == fix_proposal.unified_diff
     assert proposal.files_changed == ["app/db.py"]
     sent = json.loads(llm.calls[0]["user"])

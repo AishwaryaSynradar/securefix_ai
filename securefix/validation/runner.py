@@ -27,6 +27,7 @@ from securefix.validation.codeql_verify import CodeQLVerifier
 # Check 1 (policy) and the diff parser.
 from securefix.validation.policy import DiffError, check_policy, parse_unified_diff, reconstruct
 # Checks 2-5 (apply, compile, Ruff, tests).
+from securefix.languages import SUPPORTED_SUFFIXES
 from securefix.validation.sandbox import Sandbox
 
 
@@ -69,8 +70,10 @@ def compute_overall(checks: list[CheckResult], python_changed: bool) -> Validati
         # Fix's fault.
         return ValidationOutcome.FAILED
     # Any ERROR: infrastructure problem, so send to human review.
-    if CheckStatus.ERROR in statuses:
-        # Not the fix's fault.
+    blocked = {CheckStatus.ERROR, CheckStatus.RUNNING, CheckStatus.PENDING, CheckStatus.NOT_APPLICABLE,
+               CheckStatus.NOT_CONFIGURED, CheckStatus.NEEDS_HUMAN_REVIEW}
+    if any(status in blocked for status in statuses):
+        # Not the fix's fault, and not a pass.
         return ValidationOutcome.ERROR
     # Look up checks by name.
     by_name = {c.name: c for c in checks}
@@ -99,7 +102,8 @@ def compute_overall(checks: list[CheckResult], python_changed: bool) -> Validati
 # True if any check so far FAILED or ERRORed (used to stop early).
 def _not_passing(checks: list[CheckResult]) -> bool:
     # Look for a non-passing status.
-    return any(c.status in (CheckStatus.FAILED, CheckStatus.ERROR) for c in checks)
+    return any(c.status is not CheckStatus.PASSED and not (
+        c.status is CheckStatus.SKIPPED and c.name is CheckName.RUFF) for c in checks)
 
 
 # Runs all validation checks for one fix proposal.
@@ -245,9 +249,10 @@ class ValidationRunner:
                 # A removed definition overrides the earlier policy pass.
                 checks = [c for c in checks if c.name not in {r.name for r in local}] + local
                 if not _not_passing(checks):
-                    if not any(f.endswith(".py") for f in proposal.files_changed):
-                        # Python-only scope: do not push anything else.
-                        stop = "only Python changes can be validated"
+                    unsupported = [f for f in proposal.files_changed
+                                   if Path(f).suffix.lower() not in SUPPORTED_SUFFIXES]
+                    if unsupported:
+                        stop = "only Python, PHP, JavaScript, HTML, and CSS changes can be validated"
                     else:
                         stop = reconstruction_mismatch(ctx, proposal.unified_diff, workspace)
                     if stop:

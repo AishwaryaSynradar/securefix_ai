@@ -34,6 +34,10 @@ from typing import Protocol
 
 # Contracts used for input and output.
 from securefix.schemas import CheckName, CheckResult, CheckStatus, FixProposal
+from securefix.languages import SUPPORTED_SUFFIXES
+from securefix.validation.adapters import (
+    css_error, html_error, js_test_command, jsx_checker, lint_error_count, linter_command, php_test_command,
+)
 # Reuse the diff parser and the removed-definition check.
 from securefix.validation.policy import parse_unified_diff, removed_definitions, with_crlf
 
@@ -184,15 +188,13 @@ class Sandbox:
             if b"\r\n" in raw and raw.count(b"\n") == raw.count(b"\r\n"):
                 crlf.add(p)
         (state / "fix.diff").write_bytes(with_crlf(proposal.unified_diff, crlf).encode("utf-8"))
-        # Python files among them (compile and Ruff only apply to these).
-        py_files = [p for p in changed if p.endswith(".py")]
 
         # Results collected so far, kept even after a timeout.
         results: list[CheckResult] = []
         # A command that runs too long becomes an infrastructure error.
         try:
             # Run all checks.
-            self._run(workspace, py_files, results)
+            self._run(workspace, changed, results)
         # Some command exceeded the timeout.
         except subprocess.TimeoutExpired as exc:
             # The first unfinished stage is the one that timed out.
@@ -208,8 +210,17 @@ class Sandbox:
         # Network is off unless explicitly requested.
         return self.executor.run(cmd, workspace, network, self.timeout_s)
 
+    def _by_suffix(self, files: list[str], *suffixes: str) -> list[str]:
+        return [p for p in files if Path(p).suffix.lower() in suffixes]
+
     # The actual check sequence.
-    def _run(self, ws: Path, py_files: list[str], results: list[CheckResult]) -> list[CheckResult]:
+    def _run(self, ws: Path, changed: list[str], results: list[CheckResult]) -> list[CheckResult]:
+        py_files = self._by_suffix(changed, ".py")
+        js_files = self._by_suffix(changed, ".js")
+        jsx_files = self._by_suffix(changed, ".jsx")
+        php_files = self._by_suffix(changed, ".php")
+        html_files = self._by_suffix(changed, ".html", ".htm")
+        css_files = self._by_suffix(changed, ".css")
         # Setup (not a check): an isolated git index for `git apply`.
         t0 = time.monotonic()
         # Make the workspace its own git repo so `git apply` uses paths relative to it.
@@ -222,7 +233,12 @@ class Sandbox:
         # Ruff violations BEFORE the fix (only files that exist at base).
         base_ruff = self._ruff(ws, [p for p in py_files if (ws / p).exists()])
         # Test results BEFORE the fix.
-        base_tests = self._pytest(ws, "base.xml")
+        base_tests = self._pytest(ws, "base.xml") if py_files else None
+        js_cmd = js_test_command(ws) if (js_files or jsx_files) else None
+        base_npm = self._exec(ws, js_cmd) if js_cmd else None
+        php_cmd = php_test_command(ws) if php_files else None
+        base_php = self._exec(ws, php_cmd) if php_cmd else None
+        base_lint = self._lint_counts(ws, js_files + jsx_files, php_files)
 
         # 1. Apply (-C1: at least 1 context line must match on each side; LLMs often get outer context wrong).
         apply = [*GIT, "apply", "-C1", "--whitespace=nowarn"]
@@ -245,108 +261,198 @@ class Sandbox:
 
         # 2. Compile
         t0 = time.monotonic()
-        # Only Python files can be compiled.
+        compile_result = self._compile(ws, changed, py_files, js_files, jsx_files, php_files, html_files, css_files)
+        results.append(CheckResult(name=CheckName.COMPILE, status=compile_result[0], details=compile_result[1],
+                                   duration_s=round(time.monotonic() - t0, 2)))
+        if compile_result[0] is not CheckStatus.PASSED:
+            return results
         if py_files:
-            # Byte-compile each changed file (catches syntax errors).
-            proc = self._exec(ws, ["python", "-m", "py_compile", *py_files])
-            # Record the compile result.
-            results.append(self._result(CheckName.COMPILE, proc.returncode == 0, t0,
-                                        # Success message.
-                                        f"py_compile ok: {py_files}" if proc.returncode == 0
-                                        # Failure message with the compiler error.
-                                        else f"compile error: {_output(proc)}"))
-            # Stop on a syntax error.
-            if proc.returncode != 0:
-                # Later checks are pointless.
-                return results
-            # Functions, classes or routes the fix deleted.
             t1 = time.monotonic()
             removed = [f"{p}: {d}" for p, src in originals.items()
                        for d in removed_definitions(src, (ws / p).read_bytes())]
             if removed:
-                # Replaces the earlier policy result in the runner.
                 results.append(self._result(CheckName.POLICY, False, t1, "fix removes: " + "; ".join(removed)))
                 return results
-        # No Python files changed.
-        else:
-            # Record SKIPPED (the overall result will not be PASSED; Python-only scope).
-            results.append(CheckResult(name=CheckName.COMPILE, status=CheckStatus.SKIPPED,
-                                       details="no Python files changed"))
 
-        # 3. Ruff: only new violations in changed files fail.
+        # 3. Lint
         t0 = time.monotonic()
-        # Only Python files are linted.
-        if py_files:
-            # Ruff violations AFTER the fix.
-            details: dict[tuple[str, str], list[str]] = {}
-            after_ruff = self._ruff(ws, py_files, details)
-            # Ruff did not return parseable output.
-            if base_ruff is None or after_ruff is None:
-                # Infrastructure error.
-                results.append(CheckResult(name=CheckName.RUFF, status=CheckStatus.ERROR,
-                                           details="ruff failed to run or did not produce valid JSON output",
-                                           duration_s=round(time.monotonic() - t0, 2)))
-                # Stop here.
-                return results
-            # Violations that exist after but not before (Counter subtraction keeps only increases).
-            new = after_ruff - base_ruff
-            # Record the Ruff result.
-            results.append(self._result(
-                # PASSED only if nothing new appeared.
-                CheckName.RUFF, not new, t0,
-                # Success message.
-                "no new violations" if not new
-                # Failure message listing file, rule, count, line and message.
-                else "new violations: " + ", ".join(f"{f} {code} x{n} ({'; '.join(details.get((f, code), [])[:3])})"
-                                                    for (f, code), n in new.items())))
-            # Stop on new violations.
-            if new:
-                # Later checks are skipped.
-                return results
-        # No Python files changed.
-        else:
-            # Ruff SKIPPED is allowed in this case.
-            results.append(CheckResult(name=CheckName.RUFF, status=CheckStatus.SKIPPED,
-                                       details="no Python files changed"))
+        lint = self._lint(ws, py_files, js_files + jsx_files, php_files, base_ruff, base_lint, t0)
+        results.append(lint)
+        if lint.status is not CheckStatus.PASSED and not (
+                lint.status is CheckStatus.SKIPPED and not py_files):
+            return results
 
         # 4. Regression tests
         t0 = time.monotonic()
-        # Test results AFTER the fix, plus the process for error output.
-        after_tests, after_proc = self._pytest_with_proc(ws, "after.xml")
-        # The repository has no tests at all.
-        if base_tests is None or base_tests.passed == 0:
-            # Cannot prove no regression: infrastructure error, a human decides.
-            results.append(CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
-                                       details="no passing regression tests at the base commit; "
-                                               # Most common cause in local mode.
-                                               "check that the repository's dependencies are installed",
-                                       duration_s=round(time.monotonic() - t0, 2)))
-            # Stop here.
-            return results
-        # Pytest crashed after the fix (e.g. import error caused by the fix).
-        if after_tests is None:
-            # That is the fix's fault: FAILED.
-            results.append(self._result(CheckName.TESTS, False, t0,
-                                        f"pytest produced no report: {_output(after_proc)}"))
-            # Stop here.
-            return results
-        # Tests that passed before and no longer do.
-        broken = [f"{name} ({after_tests.outcomes.get(name, 'missing')})"
-                  for name, outcome in base_tests.outcomes.items()
-                  if outcome == "passed" and after_tests.outcomes.get(name) != "passed"]
-        # No regressions per test and overall.
-        passed = (not broken and after_tests.failed <= base_tests.failed
-                  and after_tests.passed >= base_tests.passed)
-        # Before/after summary.
-        summary = (f"{after_tests.passed} passed, {after_tests.failed} failed "
-                   f"(base: {base_tests.passed} passed, {base_tests.failed} failed)")
-        if broken:
-            summary += f"; no longer passing: {', '.join(broken[:10])}"
-        # Record the tests result (include pytest output on failure for the Fix Agent).
-        results.append(self._result(CheckName.TESTS, passed, t0,
-                                    summary if passed else f"{summary}\n{_output(after_proc)}"))
-        # All sandbox checks done.
+        results.append(self._tests(ws, py_files, js_files, jsx_files, php_files,
+                                   base_tests, base_npm, js_cmd, php_cmd, base_php, t0))
         return results
+
+    def _compile(self, ws, changed, py_files, js_files, jsx_files, php_files, html_files, css_files):
+        unsupported = [p for p in changed if Path(p).suffix.lower() not in SUPPORTED_SUFFIXES]
+        if unsupported:
+            return CheckStatus.FAILED, "unsupported file type: " + ", ".join(unsupported)
+        notes = []
+        if py_files:
+            proc = self._exec(ws, ["python", "-m", "py_compile", *py_files])
+            if proc.returncode != 0:
+                return CheckStatus.FAILED, f"compile error: {_output(proc)}"
+            notes.append(f"py_compile ok: {py_files}")
+        if js_files:
+            if not shutil.which("node"):
+                return CheckStatus.NOT_CONFIGURED, "node is not installed"
+            for path in js_files:
+                proc = self._exec(ws, ["node", "--check", path])
+                if proc.returncode != 0:
+                    return CheckStatus.FAILED, f"compile error: {_output(proc)}"
+            notes.append(f"node --check ok: {js_files}")
+        if jsx_files:
+            checker = jsx_checker(ws)
+            if not checker:
+                return CheckStatus.NEEDS_HUMAN_REVIEW, "JSX needs a project checker; none is installed"
+            proc = self._exec(ws, [*checker, "--pretty", "false", "--noEmit", "--skipLibCheck",
+                                   "--jsx", "preserve", *jsx_files])
+            if proc.returncode != 0:
+                return CheckStatus.FAILED, f"compile error: {_output(proc)}"
+            notes.append(f"JSX checker ok: {jsx_files}")
+        if php_files:
+            if not shutil.which("php"):
+                return CheckStatus.NOT_CONFIGURED, "php is not installed"
+            for path in php_files:
+                proc = self._exec(ws, ["php", "-l", path])
+                if proc.returncode != 0:
+                    return CheckStatus.FAILED, f"compile error: {_output(proc)}"
+            notes.append(f"php -l ok: {php_files}")
+        for path in html_files:
+            error = html_error((ws / path).read_text(encoding="utf-8"))
+            if error:
+                return CheckStatus.FAILED, f"HTML markup error in {path}: {error}"
+        if html_files:
+            notes.append(f"HTML parse ok: {html_files}")
+        for path in css_files:
+            error = css_error((ws / path).read_text(encoding="utf-8"))
+            if error:
+                return CheckStatus.FAILED, f"CSS error in {path}: {error}"
+        if css_files:
+            notes.append(f"CSS check ok: {css_files}")
+        if not notes:
+            return CheckStatus.FAILED, "no supported files changed"
+        return CheckStatus.PASSED, "; ".join(notes)
+
+    def _lint_counts(self, ws, js_files, php_files) -> dict[str, int | None]:
+        counts: dict[str, int | None] = {}
+        for language, files in (("javascript", [p for p in js_files if (ws / p).exists()]),
+                                ("php", [p for p in php_files if (ws / p).exists()])):
+            if not files:
+                continue
+            cmd = linter_command(language, ws, files)
+            if not cmd:
+                counts[language] = None
+                continue
+            counts[language] = lint_error_count(language, self._exec(ws, cmd).stdout)
+        return counts
+
+    def _lint(self, ws, py_files, js_files, php_files, base_ruff, base_lint, t0):
+        if py_files:
+            details: dict[tuple[str, str], list[str]] = {}
+            after_ruff = self._ruff(ws, py_files, details)
+            if base_ruff is None or after_ruff is None:
+                return CheckResult(name=CheckName.RUFF, status=CheckStatus.ERROR,
+                                   details="ruff failed to run or did not produce valid JSON output",
+                                   duration_s=round(time.monotonic() - t0, 2))
+            new = after_ruff - base_ruff
+            if new:
+                return self._result(
+                    CheckName.RUFF, False, t0,
+                    "new violations: " + ", ".join(f"{f} {code} x{n} ({'; '.join(details.get((f, code), [])[:3])})"
+                                                   for (f, code), n in new.items()))
+        missing = []
+        for language, files in (("javascript", js_files), ("php", php_files)):
+            if not files:
+                continue
+            cmd = linter_command(language, ws, files)
+            if not cmd:
+                missing.append(language)
+                continue
+            proc = self._exec(ws, cmd)
+            after = lint_error_count(language, proc.stdout)
+            before = base_lint.get(language)
+            if after is None:
+                return CheckResult(name=CheckName.RUFF, status=CheckStatus.ERROR,
+                                   details=f"{language} lint did not produce valid JSON output",
+                                   duration_s=round(time.monotonic() - t0, 2))
+            if before is not None and after > before:
+                return self._result(CheckName.RUFF, False, t0,
+                                    f"{language} lint failed: {after} errors (base: {before})")
+            if before is None and after:
+                return self._result(CheckName.RUFF, False, t0, f"{language} lint failed: {after} errors")
+        if missing:
+            return CheckResult(name=CheckName.RUFF, status=CheckStatus.NOT_CONFIGURED,
+                               details="no installed linter for " + ", ".join(missing),
+                               duration_s=round(time.monotonic() - t0, 2))
+        if py_files or js_files or php_files:
+            return self._result(CheckName.RUFF, True, t0, "no new violations")
+        return CheckResult(name=CheckName.RUFF, status=CheckStatus.SKIPPED, details="no Python files changed")
+
+    def _tests(self, ws, py_files, js_files, jsx_files, php_files,
+               base_tests, base_npm, js_cmd, php_cmd, base_php, t0):
+        ran = False
+        notes = []
+        if py_files:
+            ran = True
+            after_tests, after_proc = self._pytest_with_proc(ws, "after.xml")
+            if base_tests is None or base_tests.passed == 0:
+                return CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
+                                   details="no passing regression tests at the base commit; "
+                                           "check that the repository's dependencies are installed",
+                                   duration_s=round(time.monotonic() - t0, 2))
+            if after_tests is None:
+                return self._result(CheckName.TESTS, False, t0, f"pytest produced no report: {_output(after_proc)}")
+            broken = [f"{name} ({after_tests.outcomes.get(name, 'missing')})"
+                      for name, outcome in base_tests.outcomes.items()
+                      if outcome == "passed" and after_tests.outcomes.get(name) != "passed"]
+            passed = (not broken and after_tests.failed <= base_tests.failed
+                      and after_tests.passed >= base_tests.passed)
+            summary = (f"{after_tests.passed} passed, {after_tests.failed} failed "
+                       f"(base: {base_tests.passed} passed, {base_tests.failed} failed)")
+            if broken:
+                summary += f"; no longer passing: {', '.join(broken[:10])}"
+            if not passed:
+                return self._result(CheckName.TESTS, False, t0, f"{summary}\n{_output(after_proc)}")
+            notes.append(summary)
+        if js_files or jsx_files:
+            ran = True
+            if not js_cmd:
+                return CheckResult(name=CheckName.TESTS, status=CheckStatus.NOT_CONFIGURED,
+                                   details="no JavaScript test command is configured",
+                                   duration_s=round(time.monotonic() - t0, 2))
+            after_npm = self._exec(ws, js_cmd)
+            if base_npm is None or base_npm.returncode != 0:
+                return CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
+                                   details="no passing JavaScript tests at the base commit",
+                                   duration_s=round(time.monotonic() - t0, 2))
+            if after_npm.returncode != 0:
+                return self._result(CheckName.TESTS, False, t0, f"JavaScript tests failed: {_output(after_npm)}")
+            notes.append("JavaScript tests passed")
+        if php_files:
+            ran = True
+            if not php_cmd:
+                return CheckResult(name=CheckName.TESTS, status=CheckStatus.NOT_CONFIGURED,
+                                   details="no PHP test command is configured",
+                                   duration_s=round(time.monotonic() - t0, 2))
+            after_php = self._exec(ws, php_cmd)
+            if base_php is None or base_php.returncode != 0:
+                return CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
+                                   details="no passing PHP tests at the base commit",
+                                   duration_s=round(time.monotonic() - t0, 2))
+            if after_php.returncode != 0:
+                return self._result(CheckName.TESTS, False, t0, f"PHP tests failed: {_output(after_php)}")
+            notes.append("PHP tests passed")
+        if not ran:
+            return CheckResult(name=CheckName.TESTS, status=CheckStatus.NOT_CONFIGURED,
+                               details="no test command for HTML or CSS changes",
+                               duration_s=round(time.monotonic() - t0, 2))
+        return self._result(CheckName.TESTS, True, t0, "; ".join(notes))
 
     # Run Ruff on `files` and count violations per (file, rule); None if Ruff output is unreadable.
     def _ruff(self, ws: Path, files: list[str], details: dict | None = None) -> Counter | None:

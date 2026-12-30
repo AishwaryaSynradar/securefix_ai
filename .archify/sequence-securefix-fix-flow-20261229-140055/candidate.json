@@ -1,0 +1,370 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "SecureFix AI: fixing one alert",
+    "output": ".archify/sequence-securefix-fix-flow-20261229-140055/securefix-fix-flow.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/AishwaryaSynradar/securefix_ai.git",
+      "revision": "8e181cdc43836210f52c0f968deac601aa0f2fd1",
+      "link_mode": "local-only"
+    }
+  },
+  "participants": [
+    {
+      "id": "loop",
+      "type": "frontend",
+      "label": "Run loop",
+      "sublabel": "CLI or dashboard",
+      "sources": [
+        {
+          "path": "securefix/cli.py",
+          "line": 173,
+          "end_line": 232
+        }
+      ]
+    },
+    {
+      "id": "ctx",
+      "type": "backend",
+      "label": "ContextBuilder",
+      "sublabel": "alert context",
+      "sources": [
+        {
+          "path": "securefix/github/context.py",
+          "line": 181,
+          "end_line": 260
+        }
+      ]
+    },
+    {
+      "id": "orch",
+      "type": "backend",
+      "label": "Orchestrator",
+      "sublabel": "state machine",
+      "sources": [
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 159,
+          "end_line": 196
+        },
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 217,
+          "end_line": 438
+        }
+      ]
+    },
+    {
+      "id": "rev",
+      "type": "backend",
+      "label": "ReviewAgent",
+      "sublabel": "triage, review",
+      "sources": [
+        {
+          "path": "securefix/agents/review_agent.py",
+          "line": 48,
+          "end_line": 77
+        },
+        {
+          "path": "securefix/agents/review_agent.py",
+          "line": 139,
+          "end_line": 244
+        }
+      ]
+    },
+    {
+      "id": "fix",
+      "type": "backend",
+      "label": "FixAgent",
+      "sublabel": "proposes fix",
+      "sources": [
+        {
+          "path": "securefix/agents/fix_agent.py",
+          "line": 176,
+          "end_line": 217
+        }
+      ]
+    },
+    {
+      "id": "val",
+      "type": "security",
+      "label": "ValidationRunner",
+      "sublabel": "8 checks",
+      "sources": [
+        {
+          "path": "securefix/validation/runner.py",
+          "line": 159,
+          "end_line": 194
+        },
+        {
+          "path": "securefix/validation/runner.py",
+          "line": 209,
+          "end_line": 325
+        },
+        {
+          "path": "securefix/validation/codeql_verify.py",
+          "line": 46,
+          "end_line": 189
+        }
+      ]
+    },
+    {
+      "id": "sb",
+      "type": "security",
+      "label": "Sandbox",
+      "sublabel": "local checks",
+      "sources": [
+        {
+          "path": "securefix/validation/sandbox.py",
+          "line": 164,
+          "end_line": 195
+        }
+      ]
+    },
+    {
+      "id": "gh",
+      "type": "cloud",
+      "label": "GitHubClient",
+      "sublabel": "GitHub API",
+      "sources": [
+        {
+          "path": "securefix/github/client.py",
+          "line": 198,
+          "end_line": 381
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 387,
+      "label": "Prepare and read context"
+    },
+    {
+      "from": 419,
+      "to": 624,
+      "label": "Triage and fix"
+    },
+    {
+      "from": 656,
+      "to": 1021,
+      "label": "Validate"
+    },
+    {
+      "from": 1053,
+      "to": 1306,
+      "label": "Review and publish"
+    }
+  ],
+  "messages": [
+    {
+      "id": "m1",
+      "from": "loop",
+      "to": "val",
+      "y": 175,
+      "label": "prepare(alert)",
+      "variant": "default",
+      "note": "Checks autofix and its open PR"
+    },
+    {
+      "id": "m2",
+      "from": "val",
+      "to": "gh",
+      "y": 239,
+      "label": "inspect autofix and open PR",
+      "variant": "default"
+    },
+    {
+      "id": "m3",
+      "from": "loop",
+      "to": "ctx",
+      "y": 271,
+      "label": "build(alert)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m4",
+      "from": "ctx",
+      "to": "gh",
+      "y": 303,
+      "label": "read SARIF and source",
+      "variant": "default"
+    },
+    {
+      "id": "m5",
+      "from": "ctx",
+      "to": "loop",
+      "y": 335,
+      "label": "AlertContext",
+      "variant": "return"
+    },
+    {
+      "id": "m6",
+      "from": "loop",
+      "to": "orch",
+      "y": 367,
+      "label": "run(ctx)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m7",
+      "from": "orch",
+      "to": "rev",
+      "y": 444,
+      "label": "run(ctx)",
+      "variant": "emphasis",
+      "note": "Model call to OpenAI"
+    },
+    {
+      "id": "m8",
+      "from": "rev",
+      "to": "orch",
+      "y": 508,
+      "label": "TriageResult: REAL_ISSUE",
+      "variant": "return"
+    },
+    {
+      "id": "m9",
+      "from": "orch",
+      "to": "fix",
+      "y": 540,
+      "label": "run(FixRequest)",
+      "variant": "emphasis",
+      "note": "Model edits become a unified diff"
+    },
+    {
+      "id": "m10",
+      "from": "fix",
+      "to": "orch",
+      "y": 604,
+      "label": "FixProposal",
+      "variant": "return"
+    },
+    {
+      "id": "m11",
+      "from": "orch",
+      "to": "val",
+      "y": 681,
+      "label": "validate(proposal)",
+      "variant": "security",
+      "note": "Policy check runs first"
+    },
+    {
+      "id": "m12",
+      "from": "val",
+      "to": "gh",
+      "y": 745,
+      "label": "download_tree",
+      "variant": "default"
+    },
+    {
+      "id": "m13",
+      "from": "val",
+      "to": "sb",
+      "y": 777,
+      "label": "run_checks",
+      "variant": "security",
+      "note": "Apply, compile, Ruff, pytest"
+    },
+    {
+      "id": "m14",
+      "from": "sb",
+      "to": "val",
+      "y": 841,
+      "label": "check results",
+      "variant": "return"
+    },
+    {
+      "id": "m15",
+      "from": "val",
+      "to": "gh",
+      "y": 873,
+      "label": "commit_to_branch(autofix)",
+      "variant": "emphasis",
+      "note": "Only when local checks pass"
+    },
+    {
+      "id": "m16",
+      "from": "val",
+      "to": "gh",
+      "y": 937,
+      "label": "wait for CodeQL analysis",
+      "variant": "security",
+      "note": "Via CodeQLVerifier, then alert checks"
+    },
+    {
+      "id": "m17",
+      "from": "val",
+      "to": "orch",
+      "y": 1001,
+      "label": "ValidationReport: PASSED",
+      "variant": "return"
+    },
+    {
+      "id": "m18",
+      "from": "orch",
+      "to": "rev",
+      "y": 1078,
+      "label": "review_fix(request)",
+      "variant": "emphasis",
+      "note": "Fix Agent's explanation is left out"
+    },
+    {
+      "id": "m19",
+      "from": "rev",
+      "to": "orch",
+      "y": 1158,
+      "label": "FixReviewResult: ACCEPTED",
+      "variant": "return"
+    },
+    {
+      "id": "m20",
+      "from": "orch",
+      "to": "gh",
+      "y": 1190,
+      "label": "create or update draft PR",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m21",
+      "from": "gh",
+      "to": "orch",
+      "y": 1222,
+      "label": "PR url and number",
+      "variant": "return"
+    },
+    {
+      "id": "m22",
+      "from": "orch",
+      "to": "loop",
+      "y": 1254,
+      "label": "RemediationRecord",
+      "variant": "return",
+      "note": "Record saved under runs/{run_id}/"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Other paths",
+      "items": [
+        "FALSE_POSITIVE or NEEDS_HUMAN_REVIEW triage ends the alert",
+        "CANNOT_FIX ends the alert as FAILED",
+        "A FAILED check or REJECTED review reverses the commit and retries, up to 3 attempts",
+        "An ERROR reverses any pushed commit and goes to a person"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Stacking",
+      "items": [
+        "When autofix already has accepted fixes, prepare waits for its CodeQL analysis",
+        "ContextBuilder then reads the alert from that autofix commit"
+      ]
+    }
+  ]
+}

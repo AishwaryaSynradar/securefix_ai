@@ -1,0 +1,507 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "SecureFix AI architecture",
+    "output": ".archify/architecture-securefix-20261229-140055/securefix.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/AishwaryaSynradar/securefix_ai.git",
+      "revision": "8e181cdc43836210f52c0f968deac601aa0f2fd1",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "dev",
+      "type": "external",
+      "label": "Developer",
+      "sublabel": "selects alerts",
+      "sources": [
+        {
+          "path": "securefix/cli.py",
+          "line": 320,
+          "end_line": 336
+        }
+      ],
+      "icon": "person"
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Dashboard",
+      "sublabel": "FastAPI on localhost",
+      "sources": [
+        {
+          "path": "securefix/api.py",
+          "line": 290,
+          "end_line": 341
+        },
+        {
+          "path": "securefix/api.py",
+          "line": 351,
+          "end_line": 431
+        },
+        {
+          "path": "securefix/web/index.html",
+          "line": 319,
+          "end_line": 319
+        }
+      ]
+    },
+    {
+      "id": "loop",
+      "type": "backend",
+      "label": "CLI and run loop",
+      "sublabel": "one alert at a time",
+      "sources": [
+        {
+          "path": "securefix/cli.py",
+          "line": 173,
+          "end_line": 232
+        },
+        {
+          "path": "securefix/cli.py",
+          "line": 236,
+          "end_line": 277
+        },
+        {
+          "path": "securefix/cli.py",
+          "line": 56,
+          "end_line": 79
+        }
+      ]
+    },
+    {
+      "id": "ctx",
+      "type": "backend",
+      "label": "Context builder",
+      "sublabel": "alert, data flow, code",
+      "sources": [
+        {
+          "path": "securefix/github/context.py",
+          "line": 181,
+          "end_line": 260
+        },
+        {
+          "path": "securefix/github/context.py",
+          "line": 263,
+          "end_line": 276
+        }
+      ]
+    },
+    {
+      "id": "orch",
+      "type": "backend",
+      "label": "Orchestrator",
+      "sublabel": "LangGraph state machine",
+      "sources": [
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 128,
+          "end_line": 196
+        },
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 385,
+          "end_line": 438
+        },
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 442,
+          "end_line": 474
+        }
+      ],
+      "tag": "max 3 attempts"
+    },
+    {
+      "id": "review",
+      "type": "backend",
+      "label": "Review Agent",
+      "sublabel": "triage and fix review",
+      "sources": [
+        {
+          "path": "securefix/agents/review_agent.py",
+          "line": 48,
+          "end_line": 77
+        },
+        {
+          "path": "securefix/agents/review_agent.py",
+          "line": 139,
+          "end_line": 244
+        }
+      ]
+    },
+    {
+      "id": "fix",
+      "type": "backend",
+      "label": "Fix Agent",
+      "sublabel": "edits into a diff",
+      "sources": [
+        {
+          "path": "securefix/agents/fix_agent.py",
+          "line": 176,
+          "end_line": 217
+        }
+      ]
+    },
+    {
+      "id": "llm",
+      "type": "backend",
+      "label": "LLM client",
+      "sublabel": "JSON with one repair",
+      "sources": [
+        {
+          "path": "securefix/agents/base.py",
+          "line": 44,
+          "end_line": 90
+        },
+        {
+          "path": "securefix/llm.py",
+          "line": 49,
+          "end_line": 91
+        }
+      ]
+    },
+    {
+      "id": "openai",
+      "type": "cloud",
+      "label": "OpenAI",
+      "sublabel": "gpt-4o by default",
+      "sources": [
+        {
+          "path": "securefix/llm.py",
+          "line": 58,
+          "end_line": 68
+        },
+        {
+          "path": "securefix/config.py",
+          "line": 59,
+          "end_line": 61
+        }
+      ]
+    },
+    {
+      "id": "val",
+      "type": "security",
+      "label": "Validation runner",
+      "sublabel": "8 checks, policy first",
+      "sources": [
+        {
+          "path": "securefix/validation/runner.py",
+          "line": 209,
+          "end_line": 325
+        },
+        {
+          "path": "securefix/validation/runner.py",
+          "line": 159,
+          "end_line": 206
+        },
+        {
+          "path": "securefix/validation/policy.py",
+          "line": 392,
+          "end_line": 440
+        }
+      ]
+    },
+    {
+      "id": "sand",
+      "type": "security",
+      "label": "Local sandbox",
+      "sublabel": "apply, compile, Ruff, tests",
+      "sources": [
+        {
+          "path": "securefix/validation/sandbox.py",
+          "line": 164,
+          "end_line": 195
+        },
+        {
+          "path": "securefix/validation/sandbox.py",
+          "line": 96,
+          "end_line": 104
+        }
+      ]
+    },
+    {
+      "id": "codeql",
+      "type": "security",
+      "label": "CodeQL verifier",
+      "sublabel": "rescan and alert checks",
+      "sources": [
+        {
+          "path": "securefix/validation/codeql_verify.py",
+          "line": 46,
+          "end_line": 106
+        },
+        {
+          "path": "securefix/validation/codeql_verify.py",
+          "line": 109,
+          "end_line": 189
+        }
+      ]
+    },
+    {
+      "id": "gh",
+      "type": "backend",
+      "label": "GitHub client",
+      "sublabel": "REST, no merge call",
+      "sources": [
+        {
+          "path": "securefix/github/client.py",
+          "line": 198,
+          "end_line": 227
+        },
+        {
+          "path": "securefix/github/client.py",
+          "line": 301,
+          "end_line": 352
+        },
+        {
+          "path": "securefix/github/client.py",
+          "line": 364,
+          "end_line": 381
+        }
+      ]
+    },
+    {
+      "id": "github",
+      "type": "cloud",
+      "label": "GitHub repository",
+      "sublabel": "autofix branch, CodeQL, PR",
+      "sources": [
+        {
+          "path": "securefix/github/client.py",
+          "line": 128,
+          "end_line": 131
+        },
+        {
+          "path": "securefix/config.py",
+          "line": 86,
+          "end_line": 86
+        },
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 407,
+          "end_line": 420
+        }
+      ]
+    },
+    {
+      "id": "runs",
+      "type": "database",
+      "label": "Run records",
+      "sublabel": "runs/{run_id}/ JSON",
+      "sources": [
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 177,
+          "end_line": 194
+        },
+        {
+          "path": "securefix/orchestrator.py",
+          "line": 488,
+          "end_line": 494
+        },
+        {
+          "path": "securefix/cli.py",
+          "line": 207,
+          "end_line": 223
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "SecureFix process on the developer's machine",
+      "wraps": [
+        "ui",
+        "loop",
+        "ctx",
+        "orch",
+        "review",
+        "fix",
+        "llm",
+        "val",
+        "sand",
+        "codeql",
+        "gh"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "dev_ui",
+      "from": "dev",
+      "to": "ui",
+      "label": "uses",
+      "variant": "default"
+    },
+    {
+      "id": "dev_loop",
+      "from": "dev",
+      "to": "loop",
+      "label": "runs CLI",
+      "variant": "default"
+    },
+    {
+      "id": "ui_loop",
+      "from": "ui",
+      "to": "loop",
+      "label": "starts run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "loop_ctx",
+      "from": "loop",
+      "to": "ctx",
+      "label": "builds context",
+      "variant": "default"
+    },
+    {
+      "id": "loop_orch",
+      "from": "loop",
+      "to": "orch",
+      "label": "runs alert",
+      "variant": "emphasis"
+    },
+    {
+      "id": "orch_review",
+      "from": "orch",
+      "to": "review",
+      "label": "triage, review",
+      "variant": "default"
+    },
+    {
+      "id": "orch_fix",
+      "from": "orch",
+      "to": "fix",
+      "label": "if REAL_ISSUE",
+      "variant": "emphasis"
+    },
+    {
+      "id": "orch_val",
+      "from": "orch",
+      "to": "val",
+      "label": "validates fix",
+      "variant": "emphasis"
+    },
+    {
+      "id": "review_llm",
+      "from": "review",
+      "to": "llm",
+      "label": "prompts",
+      "variant": "default"
+    },
+    {
+      "id": "fix_llm",
+      "from": "fix",
+      "to": "llm",
+      "label": "prompts",
+      "variant": "default"
+    },
+    {
+      "id": "llm_openai",
+      "from": "llm",
+      "to": "openai",
+      "label": "chat completion",
+      "variant": "default"
+    },
+    {
+      "id": "val_sand",
+      "from": "val",
+      "to": "sand",
+      "label": "if policy passes",
+      "variant": "default"
+    },
+    {
+      "id": "val_codeql",
+      "from": "val",
+      "to": "codeql",
+      "label": "after push",
+      "variant": "default"
+    },
+    {
+      "id": "val_gh",
+      "from": "val",
+      "to": "gh",
+      "label": "commit to autofix",
+      "variant": "default"
+    },
+    {
+      "id": "codeql_gh",
+      "from": "codeql",
+      "to": "gh",
+      "label": "polls analyses",
+      "variant": "default"
+    },
+    {
+      "id": "ctx_gh",
+      "from": "ctx",
+      "to": "gh",
+      "label": "reads code",
+      "variant": "default"
+    },
+    {
+      "id": "orch_gh",
+      "from": "orch",
+      "to": "gh",
+      "label": "draft PR if accepted",
+      "variant": "security"
+    },
+    {
+      "id": "gh_github",
+      "from": "gh",
+      "to": "github",
+      "label": "HTTPS REST",
+      "variant": "default"
+    },
+    {
+      "id": "orch_runs",
+      "from": "orch",
+      "to": "runs",
+      "label": "writes record",
+      "variant": "default"
+    },
+    {
+      "id": "ui_runs",
+      "from": "ui",
+      "to": "runs",
+      "label": "reads progress",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Shared autofix branch",
+      "items": [
+        "Accepted fixes stack on autofix in one draft PR",
+        "Unaccepted attempts are reversed by a restore commit",
+        "The run loop asks the validation runner to prepare autofix before each alert"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Decisions",
+      "items": [
+        "Failed checks or a rejected review retry up to 3 attempts",
+        "Infrastructure errors and low confidence go to a person",
+        "SecureFix never merges"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Also on GitHub and disk",
+      "items": [
+        "The CLI and dashboard list open alerts through the GitHub client",
+        "The run loop writes context and summary files",
+        "The sandbox runs target code as the current user"
+      ]
+    }
+  ]
+}

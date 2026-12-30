@@ -41,7 +41,7 @@ def wire(monkeypatch, settings, gate=None, fail=False):
             return [one, two, three]
 
     class Builder:
-        def __init__(self, client):
+        def __init__(self, client, window=15, max_lines_per_file=200):
             pass
 
         def build(self, repo, alert, run_id):
@@ -82,6 +82,7 @@ def wire(monkeypatch, settings, gate=None, fail=False):
 
 def make_settings(tmp_path):
     return dataclasses.replace(load_settings(), target_repo="o/r", target_ref="refs/heads/main", runs_dir=tmp_path,
+                               retrievals_dir=tmp_path / "retrievals", mysql_host="", mysql_user="", mysql_database="",
                                github_token="ghsecret", openai_api_key="sksecret", max_attempts=3)
 
 
@@ -91,6 +92,14 @@ def app_client(tmp_path, monkeypatch):
     gate = threading.Event()
     wire(monkeypatch, settings, gate)
     return TestClient(create_app(settings), base_url="http://127.0.0.1"), gate
+
+
+def start_run(client, alerts):
+    confirmed = client.post("/api/runs/confirm",
+                            json={"repo": "o/r", "ref": "refs/heads/main", "alerts": alerts}, headers=H)
+    assert confirmed.status_code == 200, confirmed.text
+    return client.post("/api/runs", json={"repo": "o/r", "ref": "refs/heads/main", "alerts": alerts,
+                                          "confirmation_id": confirmed.json()["confirmation_id"]}, headers=H)
 
 
 def wait(client, run_id):
@@ -109,8 +118,8 @@ def test_full_run_through_api(app_client):
     assert "secret" not in cfg.text and cfg.json()["repo"] == "o/r"
     assert {a["status"] for a in client.get("/api/alerts").json()} == {"NOT_STARTED"}
 
-    run_id = client.post("/api/runs", json={"alerts": [1, 2]}, headers=H).json()["run_id"]
-    assert client.post("/api/runs", json={"alerts": [3]}, headers=H).status_code == 409
+    run_id = start_run(client, [1, 2]).json()["run_id"]
+    assert start_run(client, [3]).status_code == 409
     live = {a["number"]: a["status"] for a in client.get("/api/alerts").json()}
     assert live == {1: "RUNNING", 2: "RUNNING", 3: "NOT_STARTED"}
     gate.set()
@@ -132,8 +141,12 @@ def test_api_guards(app_client):
     evil = {**H, "Origin": "http://evil.test"}
     assert client.post("/api/runs", json={"alerts": [1]}, headers=evil).status_code == 403
     assert client.get("/api/config", headers={"Host": "evil.test"}).status_code == 400
-    assert client.post("/api/runs", json={"alerts": [99]}, headers=H).status_code == 400
+    missing = client.post("/api/runs/confirm",
+                          json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [99]}, headers=H)
+    assert missing.status_code == 400
     assert client.post("/api/runs", json={"alerts": []}, headers=H).status_code == 422
+    bare = client.post("/api/runs", json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [1]}, headers=H)
+    assert bare.status_code == 422
     assert client.get("/api/runs/..%2F..").status_code == 404
     assert client.get("/api/runs/missing/alerts/1").status_code == 404
 
@@ -142,7 +155,7 @@ def test_failed_run_hides_secrets(tmp_path, monkeypatch):
     settings = make_settings(tmp_path)
     wire(monkeypatch, settings, fail=True)
     client = TestClient(create_app(settings), base_url="http://127.0.0.1")
-    run_id = client.post("/api/runs", json={"alerts": [1, 2]}, headers=H).json()["run_id"]
+    run_id = start_run(client, [1, 2]).json()["run_id"]
     r = wait(client, run_id)
     assert r["state"] == "done" and [a["final_status"] for a in r["alerts"]] == ["NEEDS_HUMAN_REVIEW"] * 2
     assert r["alerts"][0]["steps"][0]["state"] == "failed"
@@ -151,7 +164,7 @@ def test_failed_run_hides_secrets(tmp_path, monkeypatch):
     assert "ghsecret" not in (tmp_path / run_id / "alert-1.json").read_text()
 
     monkeypatch.setattr(cli, "run_alerts", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down sksecret")))
-    run_id = client.post("/api/runs", json={"alerts": [1]}, headers=H).json()["run_id"]
+    run_id = start_run(client, [1]).json()["run_id"]
     r = wait(client, run_id)
     assert r["state"] == "error" and r["error"] == "down ***"
 
@@ -165,9 +178,10 @@ def test_api_error_responses(tmp_path, monkeypatch):
 
     assert app(target_repo="").get("/api/alerts").status_code == 400
     client = app()
-    assert client.post("/api/runs", json={"alerts": [1], "sandbox": "docker"}, headers=H).status_code == 422
+    assert client.post("/api/runs", json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [1],
+                                          "confirmation_id": "x", "sandbox": "docker"}, headers=H).status_code == 422
     monkeypatch.setattr(cli, "build_orchestrator", lambda *a: (_ for _ in ()).throw(cli.LLMError("no key")))
-    assert client.post("/api/runs", json={"alerts": [1]}, headers=H).status_code == 400
+    assert start_run(client, [1]).status_code == 400
     monkeypatch.setattr(cli, "_github", lambda s: (_ for _ in ()).throw(GitHubError("bad ghsecret")))
     r = client.get("/api/alerts")
     assert r.status_code == 502 and r.json()["detail"] == "bad ***"

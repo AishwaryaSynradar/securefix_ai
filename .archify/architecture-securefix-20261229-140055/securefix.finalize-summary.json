@@ -1,0 +1,352 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\candidate.json",
+    "sha256": "cf9e37aea82a2dd12db856aa8df9ce324714f2e1fac3e3c50c1ac11a93c8aab2",
+    "bytes": 11444
+  },
+  "artifact": {
+    "path": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\securefix.html",
+    "sha256": "d2baba7409597490a8424b20b4fb280c7f8ee35513d7a292886d0c47bc4b9749",
+    "bytes": 977727
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\securefix.finalize.json",
+    "summaryReceipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\securefix.finalize-summary.json",
+    "browserCheckReceipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\securefix.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "8e181cdc43836210f52c0f968deac601aa0f2fd1",
+    "count": 35
+  },
+  "codeAnalysisOffer": {
+    "action": "offer-code-analysis",
+    "reason": "Archify’s built-in Architecture Diagnosis adds component findings, a radial star map, and a rotatable 3D view of repository dependencies.",
+    "instruction": "Use the referenced pitch once per repository and wait for consent before starting.",
+    "dependencies": "installed",
+    "diagramButton": true,
+    "quality": "showcase",
+    "start": {
+      "argv": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\hp\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "start",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai",
+        "--ir",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\candidate.json",
+        "--quality",
+        "showcase"
+      ]
+    },
+    "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 135516,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 8,
+      "routesOverSuggestedBends": 4
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "dev_loop",
+            "from": "dev",
+            "to": "loop",
+            "label": "runs CLI",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "right": {
+            "id": "ui_runs",
+            "from": "ui",
+            "to": "runs",
+            "label": "reads progress",
+            "collectionIndex": 19,
+            "artifactIndex": 20
+          },
+          "point": [
+            528,
+            242
+          ]
+        },
+        {
+          "left": {
+            "id": "loop_ctx",
+            "from": "loop",
+            "to": "ctx",
+            "label": "builds context",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "orch_review",
+            "from": "orch",
+            "to": "review",
+            "label": "triage, review",
+            "collectionIndex": 5,
+            "artifactIndex": 6
+          },
+          "point": [
+            588.25,
+            451
+          ]
+        },
+        {
+          "left": {
+            "id": "loop_ctx",
+            "from": "loop",
+            "to": "ctx",
+            "label": "builds context",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "orch_runs",
+            "from": "orch",
+            "to": "runs",
+            "label": "writes record",
+            "collectionIndex": 18,
+            "artifactIndex": 19
+          },
+          "point": [
+            588.25,
+            408
+          ]
+        },
+        {
+          "left": {
+            "id": "orch_fix",
+            "from": "orch",
+            "to": "fix",
+            "label": "if REAL_ISSUE",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "id": "ctx_gh",
+            "from": "ctx",
+            "to": "gh",
+            "label": "reads code",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "point": [
+            650.9965506984757,
+            505.05
+          ]
+        },
+        {
+          "left": {
+            "id": "llm_openai",
+            "from": "llm",
+            "to": "openai",
+            "label": "chat completion",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "right": {
+            "id": "orch_runs",
+            "from": "orch",
+            "to": "runs",
+            "label": "writes record",
+            "collectionIndex": 18,
+            "artifactIndex": 19
+          },
+          "point": [
+            202.75,
+            698
+          ]
+        },
+        {
+          "left": {
+            "id": "val_sand",
+            "from": "val",
+            "to": "sand",
+            "label": "if policy passes",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "right": {
+            "id": "ctx_gh",
+            "from": "ctx",
+            "to": "gh",
+            "label": "reads code",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "point": [
+            654.25,
+            624
+          ]
+        },
+        {
+          "left": {
+            "id": "val_sand",
+            "from": "val",
+            "to": "sand",
+            "label": "if policy passes",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "right": {
+            "id": "orch_gh",
+            "from": "orch",
+            "to": "gh",
+            "label": "draft PR if accepted",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "point": [
+            636.25,
+            624.2885186031842
+          ]
+        },
+        {
+          "left": {
+            "id": "ctx_gh",
+            "from": "ctx",
+            "to": "gh",
+            "label": "reads code",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "right": {
+            "id": "orch_gh",
+            "from": "orch",
+            "to": "gh",
+            "label": "draft PR if accepted",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "point": [
+            654.25,
+            550
+          ],
+          "sharedNode": "gh"
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "orch_review",
+            "from": "orch",
+            "to": "review",
+            "label": "triage, review",
+            "collectionIndex": 5,
+            "artifactIndex": 6
+          },
+          "bends": 3,
+          "stretch": 1.181
+        },
+        {
+          "relationship": {
+            "id": "val_gh",
+            "from": "val",
+            "to": "gh",
+            "label": "commit to autofix",
+            "collectionIndex": 13,
+            "artifactIndex": 14
+          },
+          "bends": 4,
+          "stretch": 1.323,
+          "directCorridorBlockers": [
+            {
+              "id": "codeql",
+              "label": "CodeQL verifier",
+              "box": [
+                666.75,
+                722,
+                156,
+                60
+              ]
+            }
+          ]
+        },
+        {
+          "relationship": {
+            "id": "orch_gh",
+            "from": "orch",
+            "to": "gh",
+            "label": "draft PR if accepted",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "bends": 3,
+          "stretch": 1.172,
+          "directCorridorBlockers": [
+            {
+              "id": "val",
+              "label": "Validation runner",
+              "box": [
+                659.25,
+                594,
+                171,
+                60
+              ]
+            },
+            {
+              "id": "codeql",
+              "label": "CodeQL verifier",
+              "box": [
+                666.75,
+                722,
+                156,
+                60
+              ]
+            }
+          ]
+        },
+        {
+          "relationship": {
+            "id": "orch_runs",
+            "from": "orch",
+            "to": "runs",
+            "label": "writes record",
+            "collectionIndex": 18,
+            "artifactIndex": 19
+          },
+          "bends": 4,
+          "stretch": 1.126
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "dev → loop crosses ui → runs: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "loop → ctx crosses orch → review: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "loop → ctx crosses orch → runs: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "orch → fix crosses ctx → gh: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "llm → openai crosses orch → runs: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "val → sand crosses ctx → gh: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "val → sand crosses orch → gh: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "ctx → gh and orch → gh cross next to gh: move node ctx or orch so the two reach gh from different sides (for example one level with it, one directly above or below it)."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

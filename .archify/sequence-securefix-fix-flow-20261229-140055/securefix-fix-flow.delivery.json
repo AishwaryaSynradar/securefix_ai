@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "a1a3d68e-55d6-4dc5-94e6-68c21d359776",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\sequence-securefix-fix-flow-20261229-140055\\candidate.json",
+  "output": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\sequence-securefix-fix-flow-20261229-140055\\securefix-fix-flow.html",
+  "specification": {
+    "sha256": "b644e04f238f4e7c1862d752733f2be8c4babb69a059644db47a033936ec2ce5",
+    "bytes": 8244
+  },
+  "artifact": {
+    "sha256": "ad2d242b339374cb254621164519f7b11e9947a579c3a273e43b53e4ed929a83",
+    "bytes": 951268
+  }
+}

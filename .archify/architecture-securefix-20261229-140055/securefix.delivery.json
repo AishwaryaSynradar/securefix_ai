@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "c4dc770a-27ac-4f49-8a7d-df58a6a1a2c7",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\candidate.json",
+  "output": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\securefix.html",
+  "specification": {
+    "sha256": "cf9e37aea82a2dd12db856aa8df9ce324714f2e1fac3e3c50c1ac11a93c8aab2",
+    "bytes": 11444
+  },
+  "artifact": {
+    "sha256": "d2baba7409597490a8424b20b4fb280c7f8ee35513d7a292886d0c47bc4b9749",
+    "bytes": 977727
+  }
+}

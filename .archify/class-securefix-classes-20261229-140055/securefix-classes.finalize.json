@@ -1,0 +1,1020 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "class",
+  "quality": "showcase",
+  "startedAt": "2026-12-29T08:32:05.362Z",
+  "specification": {
+    "path": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\candidate.json",
+    "sha256": "e00dd83c3b6ed237c5e029197d72e4d914bd44f8ab6660f8cda7300a8ec3e852",
+    "bytes": 14067
+  },
+  "artifact": {
+    "path": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+    "sha256": "61b53deca9e53bd7df95af88d325e1791227ab73bb8e6878efd80d31426082d1",
+    "bytes": 981183
+  },
+  "stages": {
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\hp\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "class",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\candidate.json",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "e00dd83c3b6ed237c5e029197d72e4d914bd44f8ab6660f8cda7300a8ec3e852",
+          "bytes": 14067
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 6324,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\hp\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "class",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\candidate.json",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "5c90c9eb-958f-4cde-8adc-a2cd7a399b4f",
+        "ok": true,
+        "command": "deliver",
+        "type": "class",
+        "input": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\candidate.json",
+        "output": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+        "specification": {
+          "sha256": "e00dd83c3b6ed237c5e029197d72e4d914bd44f8ab6660f8cda7300a8ec3e852",
+          "bytes": 14067
+        },
+        "artifact": {
+          "sha256": "61b53deca9e53bd7df95af88d325e1791227ab73bb8e6878efd80d31426082d1",
+          "bytes": 981183
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "evidence": {
+          "verified": true,
+          "repository": "https://github.com/AishwaryaSynradar/securefix_ai",
+          "revision": "8e181cdc43836210f52c0f968deac601aa0f2fd1",
+          "references": 16,
+          "linkMode": "local-only"
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 1943,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\hp\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "check",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+        "artifact": {
+          "sha256": "61b53deca9e53bd7df95af88d325e1791227ab73bb8e6878efd80d31426082d1",
+          "bytes": 981183
+        },
+        "checks": [
+          {
+            "name": "single_svg",
+            "ok": true,
+            "details": [
+              "found 1 <svg> block(s)"
+            ]
+          },
+          {
+            "name": "finite_svg",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "orthogonal_arrows",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "label_route_clearance",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_crossings",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_corridors",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "container_border_runs",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "route_rhythm",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "legend_clearance",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "metrics": {
+            "properCrossings": 0,
+            "resolvedCrossovers": 0,
+            "ambiguousCorridors": 0,
+            "arrowheadCollisions": 0,
+            "containerBorderRuns": 0,
+            "labelRouteClearanceIssues": 0,
+            "labelCanvasOverflowIssues": 0,
+            "minLabelRouteClearance": 255.7,
+            "desktopReadabilityIssues": 0,
+            "viewportHeightIssues": 0,
+            "minProjectedNodeTextPx": 7.512755102040817,
+            "maxBends": 2,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1,
+            "routesOverSuggestedStretch": 0,
+            "minSegmentPx": 77.5,
+            "minInteriorSegmentPx": 344,
+            "shortSegmentCount": 0,
+            "shortEndpointSegmentCount": 0,
+            "shortInteriorSegmentCount": 0,
+            "microSegmentCount": 0
+          },
+          "suggestedLimits": {
+            "bendsPerRelationship": 2,
+            "stretch": 1.35,
+            "segmentPx": 16,
+            "microSegmentPx": 8
+          },
+          "routeReview": {
+            "crossings": [],
+            "detours": []
+          },
+          "leadingSpace": {
+            "measured": false,
+            "reviewSuggested": false
+          },
+          "desktopReadability": {
+            "budgetBasis": "legacy-930",
+            "readerContract": "declared-wide-v1",
+            "availableDiagramWidth": 930,
+            "actualBudgetPx": 930,
+            "limit": "legacy",
+            "requestedTargetPx": 7.5,
+            "requestedTargetMet": true,
+            "hardFloorPx": 6,
+            "hardFloorMet": true,
+            "minimumOwner": {
+              "kind": "edge",
+              "id": "orch_review",
+              "from": "orch",
+              "to": "review"
+            },
+            "minimumSourceTextPx": 9.5,
+            "minimumProjectedTextPx": 7.512755102040817,
+            "semanticTextCount": 167
+          },
+          "issues": []
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "5c90c9eb-958f-4cde-8adc-a2cd7a399b4f"
+      }
+    },
+    "browser-check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 10308,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\hp\\.agents\\skills\\archify\\bin\\archify.mjs",
+        "browser-check",
+        "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+        "--json",
+        "--require-provenance"
+      ],
+      "execution": "in-process",
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "browser-check",
+        "evidenceKind": "automated-browser",
+        "status": "pass",
+        "visualReview": "not-requested",
+        "provenance": "current",
+        "deliveryReceiptId": "5c90c9eb-958f-4cde-8adc-a2cd7a399b4f",
+        "artifact": {
+          "path": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.html",
+          "sha256": "61b53deca9e53bd7df95af88d325e1791227ab73bb8e6878efd80d31426082d1",
+          "bytes": 981183
+        },
+        "state": {
+          "detail": "read",
+          "motion": "still"
+        },
+        "chrome": {
+          "status": "available",
+          "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+        },
+        "diagnostics": [],
+        "containment": {
+          "status": "pass",
+          "policy": "fit-or-reader-declared-readable-vertical-scroll",
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "theme": "light",
+              "innerWidth": 1440,
+              "innerHeight": 900,
+              "scrollWidth": 1440,
+              "scrollHeight": 1280,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 12,
+                "headerPx": 52,
+                "diagramChromePx": 78,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "theme": "light",
+              "innerWidth": 1600,
+              "innerHeight": 1000,
+              "scrollWidth": 1600,
+              "scrollHeight": 1346,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 60,
+                "diagramChromePx": 84,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "theme": "light",
+              "innerWidth": 1920,
+              "innerHeight": 1080,
+              "scrollWidth": 1920,
+              "scrollHeight": 1346,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 60,
+                "diagramChromePx": 84,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "theme": "light",
+              "innerWidth": 2048,
+              "innerHeight": 1320,
+              "scrollWidth": 2048,
+              "scrollHeight": 1364,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 68,
+                "diagramChromePx": 94,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            }
+          ]
+        },
+        "themeStates": {
+          "status": "pass",
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 1440,
+              "height": 900,
+              "requestedTheme": "dark",
+              "resolvedTheme": "dark",
+              "ok": true
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "requestedTheme": "dark",
+              "resolvedTheme": "dark",
+              "ok": true
+            }
+          ]
+        },
+        "readability": {
+          "status": "pass",
+          "minimumProjectedNodeTextPx": 6,
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "theme": "light",
+              "innerWidth": 1440,
+              "innerHeight": 900,
+              "scrollWidth": 1440,
+              "scrollHeight": 1280,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 12,
+                "headerPx": 52,
+                "diagramChromePx": 78,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "theme": "light",
+              "innerWidth": 1600,
+              "innerHeight": 1000,
+              "scrollWidth": 1600,
+              "scrollHeight": 1346,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 60,
+                "diagramChromePx": 84,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "theme": "light",
+              "innerWidth": 1920,
+              "innerHeight": 1080,
+              "scrollWidth": 1920,
+              "scrollHeight": 1346,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 60,
+                "diagramChromePx": 84,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "theme": "light",
+              "innerWidth": 2048,
+              "innerHeight": 1320,
+              "scrollWidth": 2048,
+              "scrollHeight": 1364,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 68,
+                "diagramChromePx": 94,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            }
+          ]
+        },
+        "viewerChrome": {
+          "status": "pass",
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "theme": "light",
+              "innerWidth": 1440,
+              "innerHeight": 900,
+              "scrollWidth": 1440,
+              "scrollHeight": 1280,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 12,
+                "headerPx": 52,
+                "diagramChromePx": 78,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "theme": "light",
+              "innerWidth": 1600,
+              "innerHeight": 1000,
+              "scrollWidth": 1600,
+              "scrollHeight": 1346,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 60,
+                "diagramChromePx": 84,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "theme": "light",
+              "innerWidth": 1920,
+              "innerHeight": 1080,
+              "scrollWidth": 1920,
+              "scrollHeight": 1346,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 60,
+                "diagramChromePx": 84,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "theme": "light",
+              "innerWidth": 2048,
+              "innerHeight": 1320,
+              "scrollWidth": 2048,
+              "scrollHeight": 1364,
+              "overflowX": false,
+              "overflowY": true,
+              "verticalScrollAccepted": true,
+              "overflowDisposition": "readable-vertical-scroll",
+              "readerLayout": "adaptive",
+              "readerOverflow": "authored",
+              "readerFit": "intrinsic-height",
+              "ok": true,
+              "readerWidth": 960,
+              "diagramWidth": 802,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 68,
+                "diagramChromePx": 94,
+                "svgPx": 1138,
+                "cardsPx": 0,
+                "viewBoxHeight": 1668
+              },
+              "viewBoxWidth": 1176,
+              "minimumProjectedNodeTextPx": 6.47874149659864,
+              "minimumProjectedNonEdgeTextPx": 7.501700680272109,
+              "minimumProjectedEdgeTextPx": 6.47874149659864,
+              "minimumProjectedNodeText": "review_agent",
+              "minimumProjectedNodeTextDetail": "edge",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "edge",
+                "id": "orch_review",
+                "from": "orch",
+                "to": "review"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            }
+          ]
+        },
+        "captures": {
+          "status": "not-requested",
+          "screenshots": [],
+          "contactSheet": null
+        },
+        "sidecars": {
+          "receipt": "securefix-classes.browser-check.json",
+          "files": []
+        }
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "diagnostics": [],
+  "evidence": {
+    "receipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.finalize.json",
+    "summaryReceipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.finalize-summary.json",
+    "browserCheckReceipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\class-securefix-classes-20261229-140055\\securefix-classes.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "8e181cdc43836210f52c0f968deac601aa0f2fd1",
+    "count": 16
+  },
+  "finishedAt": "2026-12-29T08:32:27.758Z",
+  "durationMs": 22396,
+  "update": {
+    "status": "unavailable",
+    "installedVersion": null,
+    "availableVersion": null,
+    "releaseNotes": null,
+    "checkedAt": null,
+    "source": null,
+    "noticeRequired": false,
+    "noticeText": null,
+    "reason": "check-in-progress"
+  }
+}

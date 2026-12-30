@@ -93,6 +93,11 @@ class CheckStatus(str, Enum):
     FAILED = "FAILED"  # the fix is wrong -> retry with feedback
     SKIPPED = "SKIPPED"  # check was not run
     ERROR = "ERROR"  # infrastructure problem -> human review, no retry
+    RUNNING = "RUNNING"  # check is in progress
+    PENDING = "PENDING"  # check has not started
+    NOT_APPLICABLE = "NOT_APPLICABLE"  # check does not apply
+    NOT_CONFIGURED = "NOT_CONFIGURED"  # required tool is missing
+    NEEDS_HUMAN_REVIEW = "NEEDS_HUMAN_REVIEW"  # a person must decide
 
 
 # Overall result of one validation run.

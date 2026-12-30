@@ -1,5 +1,5 @@
 from securefix.github import GitHubError
-from securefix.github.context import ContextBuilder, _windows, cwe_from_tags
+from securefix.github.context import ContextBuilder, _related_lines, _windows, cwe_from_tags
 
 from conftest import ROOT, load_fixture
 
@@ -67,3 +67,9 @@ def test_windows_truncate_large_files():
     ranges, truncated = _windows({10, 500}, total=1000, window=5, max_lines=15)
     assert truncated is True
     assert sum(len(r) for r in ranges) <= 15
+
+
+def test_related_lines_include_imports_and_function():
+    content = ["import os", "", "def query(name):", "    return name", "", "def other():", "    return 1"]
+    extra = _related_lines("app/db.py", content, {4})
+    assert 1 in extra and 3 in extra and 4 not in extra

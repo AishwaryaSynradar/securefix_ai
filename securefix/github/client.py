@@ -7,15 +7,20 @@ from __future__ import annotations
 import io
 # Delete an old workspace folder before extracting.
 import shutil
+# Use the operating system trust store while still verifying certificates.
+import ssl
 # Extract the repository tarball.
 import tarfile
 # Wait between retries.
 import time
 # Filesystem paths.
 from pathlib import Path
+# Parse redirect targets without following them automatically.
+from urllib.parse import urljoin, urlsplit
 
 # HTTP client for the GitHub REST API.
 import requests
+from requests.adapters import HTTPAdapter
 
 
 # Raised for any failed GitHub call; carries the HTTP status when there is one.
@@ -78,6 +83,17 @@ def _hint(status: int, method: str, limited: bool) -> str:
     return ""
 
 
+# Verify HTTPS with the OS trust store. Certificate checks stay on.
+class _VerifiedHTTPS(HTTPAdapter):
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        pool_kwargs["ssl_context"] = ssl.create_default_context()
+        return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+    def proxy_manager_for(self, proxy, **proxy_kwargs):
+        proxy_kwargs["ssl_context"] = ssl.create_default_context()
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+
 # Thin wrapper around the GitHub REST endpoints SecureFix needs.
 class GitHubClient:
     # Create an authenticated session; fails fast without a token.
@@ -98,6 +114,8 @@ class GitHubClient:
         self.sleep = sleep
         # Reuse one connection pool for all calls.
         self.session = requests.Session()
+        # Keep TLS verification on and trust the operating system certificate store.
+        self.session.mount("https://", _VerifiedHTTPS())
         # Headers sent with every request.
         self.session.headers.update(
             {
@@ -127,8 +145,22 @@ class GitHubClient:
                 # Perform the request.
                 resp = self.session.request(
                     # HTTP method, full URL, extra headers and timeout.
-                    method, f"{self.api_url}{path}", headers=headers, timeout=self.timeout_s, **kwargs
+                    method, f"{self.api_url}{path}", headers=headers, timeout=self.timeout_s,
+                    allow_redirects=False, **kwargs
                 )
+                # Do not follow a redirect onto another host or forward the token there.
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    target = urljoin(f"{self.api_url}{path}", resp.headers.get("Location", ""))
+                    api_host = urlsplit(self.api_url).hostname
+                    target_host = urlsplit(target).hostname
+                    if not target or target_host != api_host:
+                        raise GitHubError(f"{method} {path} redirected to an unexpected host", resp.status_code)
+                    resp = self.session.request(
+                        method, target, headers=headers, timeout=self.timeout_s,
+                        allow_redirects=False, **kwargs
+                    )
+                    if resp.status_code in (301, 302, 303, 307, 308):
+                        raise GitHubError(f"{method} {path} redirected again", resp.status_code)
             # Connection error, timeout, DNS failure, etc.
             except requests.RequestException as exc:
                 # Retry reads.
@@ -210,13 +242,18 @@ class GitHubClient:
         # All pages of the alert's instances.
         return self._paginate(f"/repos/{repo}/code-scanning/alerts/{number}/instances", ref=ref)
 
+    # Read repository metadata used to validate a connected source.
+    def get_repository(self, repo: str) -> dict:
+        return self._get_json(f"/repos/{repo}")
+
+    # List branch names for a repository.
+    def list_branches(self, repo: str) -> list[str]:
+        return [item["name"] for item in self._paginate(f"/repos/{repo}/branches")]
+
     # List CodeQL analyses (one per scanned commit and category).
     def list_analyses(self, repo: str, ref: str | None = None, tool_name: str = "CodeQL") -> list[dict]:
-        # First 100 analyses for the ref (newest first), enough for our use.
-        return self._get_json(
-            # Analyses endpoint with filters.
-            f"/repos/{repo}/code-scanning/analyses", ref=ref, tool_name=tool_name, per_page=100
-        )
+        # Analyses for the ref, newest first. The endpoint filters analysis records, not alerts.
+        return self._paginate(f"/repos/{repo}/code-scanning/analyses", ref=ref, tool_name=tool_name)
 
     # Download one analysis as SARIF (this is where CodeQL data-flow paths live).
     def get_analysis_sarif(self, repo: str, analysis_id: int) -> dict:
@@ -307,6 +344,20 @@ class GitHubClient:
     # Relationship between two commits or branches.
     def compare(self, repo: str, base: str, head: str) -> dict:
         return self._get_json(f"/repos/{repo}/compare/{base}...{head}")
+
+    # File paths at one commit, used for language detection without executing code.
+    def list_paths(self, repo: str, sha: str) -> tuple[list[str], bool]:
+        listing = self._get_json(f"/repos/{repo}/git/trees/{self._tree(repo, sha)}", recursive=1)
+        paths = [entry["path"] for entry in listing.get("tree", []) if entry.get("type") == "blob"]
+        return paths, bool(listing.get("truncated"))
+
+    # Read one pull request. This never merges.
+    def get_pull(self, repo: str, number: int) -> dict:
+        return self._get_json(f"/repos/{repo}/pulls/{number}")
+
+    # Reviews on one pull request. This never approves or merges.
+    def list_pull_reviews(self, repo: str, number: int) -> list[dict]:
+        return self._paginate(f"/repos/{repo}/pulls/{number}/reviews")
 
     # Commit new file contents on top of `base_sha`, creating the branch only if it does not exist.
     def commit_to_branch(self, repo: str, base_sha: str, branch: str, files: dict[str, str],

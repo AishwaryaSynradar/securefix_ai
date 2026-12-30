@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\candidate.json",
+    "sha256": "cc8a8b90128e56cf41e03cfba24620164dbb736a72bb62d73620fce995ba8e23",
+    "bytes": 13035
+  },
+  "artifact": {
+    "path": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\securefix.html",
+    "sha256": "d2baba7409597490a8424b20b4fb280c7f8ee35513d7a292886d0c47bc4b9749",
+    "bytes": 977727
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "composition/desktop-readability",
+      "severity": "error",
+      "message": "Final artifact failed composition/desktop-readability.",
+      "subject": {
+        "check": "composition",
+        "nodeId": "sand"
+      },
+      "evidence": {
+        "owner": {
+          "kind": "node",
+          "id": "sand"
+        },
+        "viewportWidth": 1440,
+        "viewportHeight": 900,
+        "availableDiagramWidth": 930,
+        "budgetBasis": "legacy-930",
+        "readerContract": "declared-wide-v1",
+        "requestedTargetPx": 7.5,
+        "requestedTargetMet": false,
+        "budgetLimit": "legacy",
+        "viewBoxWidth": 1460,
+        "scale": 0.636986301369863,
+        "text": "apply, compile, Ruff, tests",
+        "detail": "context",
+        "sourceFontPx": 9.3,
+        "projectedFontPx": 5.923972602739727,
+        "minimumProjectedFontPx": 6
+      },
+      "supportedFixes": [
+        "Preserve the semantic text and any supplied coordinates, routes, sides, channels, and labels. Compactly reflow automatic spacing and empty corridors so the complete viewBox width is at most 1441px (current 1460px; 9.3px source text at 930px desktop budget). If supplied geometry fixes that width, use a renderer-supported semantic text-size setting or renderer-level fix instead. Position-only label controls cannot repair its projection."
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\review-2\\securefix.finalize.json",
+    "summaryReceipt": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\review-2\\securefix.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 5463,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "D:\\GeneticAI & Agentic AI\\capstone projects\\securefix_ai\\.archify\\architecture-securefix-20261229-140055\\candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}

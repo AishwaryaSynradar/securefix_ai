@@ -45,6 +45,14 @@ class Settings:
     runs_dir: Path  # where audit records are written
     workspaces_dir: Path  # where repositories are downloaded for validation
     autofix_branch: str = "autofix"  # shared branch that receives every fix
+    mysql_host: str = ""  # MySQL host; empty means history is unavailable
+    mysql_port: int = 3306  # MySQL port
+    mysql_user: str = ""  # MySQL user
+    mysql_password: str = ""  # MySQL password; never returned by the API
+    mysql_database: str = ""  # MySQL database name
+    retrievals_dir: Path = Path("retrievals")  # local retrieval-session records
+    context_window: int = 15  # lines around each interesting line
+    context_max_lines: int = 200  # maximum lines sent per file
 
 
 # Build Settings from the environment (and .env if present).
@@ -84,4 +92,12 @@ def load_settings() -> Settings:
         # Downloaded repositories folder.
         workspaces_dir=Path(os.getenv("SECUREFIX_WORKSPACES_DIR", "workspaces")),
         autofix_branch=os.getenv("SECUREFIX_AUTOFIX_BRANCH") or "autofix",
+        mysql_host=os.getenv("MYSQL_HOST", ""),
+        mysql_port=_int("MYSQL_PORT", 3306),
+        mysql_user=os.getenv("MYSQL_USER", ""),
+        mysql_password=os.getenv("MYSQL_PASSWORD", ""),
+        mysql_database=os.getenv("MYSQL_DATABASE", ""),
+        retrievals_dir=Path(os.getenv("SECUREFIX_RETRIEVALS_DIR", "retrievals")),
+        context_window=_int("SECUREFIX_CONTEXT_WINDOW", 15),
+        context_max_lines=_int("SECUREFIX_CONTEXT_MAX_LINES", 200),
     )

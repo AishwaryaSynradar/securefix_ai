@@ -8,3 +8,4 @@ fastapi>=0.110
 uvicorn>=0.29
 ruff>=0.5
 pytest>=8.0
+pymysql>=1.1
