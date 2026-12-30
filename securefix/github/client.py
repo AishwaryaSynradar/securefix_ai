@@ -35,6 +35,8 @@ class GitHubError(RuntimeError):
 
 # Responses that usually succeed when a read is tried again.
 _TRANSIENT = {502, 503, 504}
+# GitHub serves repository archives from this host after the API redirect.
+_ARCHIVE_HOST = "codeload.github.com"
 # Longest pause the client will sit through; a longer rate limit is reported instead.
 _MAX_WAIT_S = 60.0
 
@@ -148,15 +150,19 @@ class GitHubClient:
                     method, f"{self.api_url}{path}", headers=headers, timeout=self.timeout_s,
                     allow_redirects=False, **kwargs
                 )
-                # Do not follow a redirect onto another host or forward the token there.
+                # Follow only HTTPS redirects on the API host, or a GET archive redirect to GitHub's download host.
                 if resp.status_code in (301, 302, 303, 307, 308):
                     target = urljoin(f"{self.api_url}{path}", resp.headers.get("Location", ""))
+                    parts = urlsplit(target)
                     api_host = urlsplit(self.api_url).hostname
-                    target_host = urlsplit(target).hostname
-                    if not target or target_host != api_host:
+                    archive = method == "GET" and parts.hostname == _ARCHIVE_HOST
+                    if (not target or parts.scheme != "https" or parts.username or parts.password
+                            or parts.port not in (None, 443) or (parts.hostname != api_host and not archive)):
                         raise GitHubError(f"{method} {path} redirected to an unexpected host", resp.status_code)
+                    # The archive URL is already signed. Do not send the GitHub token to the download host.
+                    follow_headers = {**headers, "Authorization": None} if archive else headers
                     resp = self.session.request(
-                        method, target, headers=headers, timeout=self.timeout_s,
+                        method, target, headers=follow_headers, timeout=self.timeout_s,
                         allow_redirects=False, **kwargs
                     )
                     if resp.status_code in (301, 302, 303, 307, 308):

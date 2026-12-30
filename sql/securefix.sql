@@ -4,13 +4,26 @@
 
 -- init
 CREATE TABLE IF NOT EXISTS sources (
+    id BIGINT NOT NULL AUTO_INCREMENT,
     repo VARCHAR(255) NOT NULL,
     url VARCHAR(512) NOT NULL,
     visibility VARCHAR(32) NOT NULL,
+    branch VARCHAR(255) NULL,
+    default_branch VARCHAR(255) NULL,
+    validation_status VARCHAR(32) NULL,
+    validated_at TIMESTAMP NULL,
     operation_id VARCHAR(191) NOT NULL,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (repo),
+    UNIQUE KEY uq_sources_id (id),
     UNIQUE KEY uq_sources_operation (operation_id)
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    setting_key VARCHAR(64) NOT NULL,
+    setting_value VARCHAR(255) NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (setting_key)
 );
 
 CREATE TABLE IF NOT EXISTS retrieval_sessions (
@@ -64,6 +77,50 @@ INSERT INTO sources (repo, url, visibility, operation_id)
 VALUES (%s, %s, %s, %s)
 ON DUPLICATE KEY UPDATE url = VALUES(url), visibility = VALUES(visibility), operation_id = VALUES(operation_id);
 
+-- name: list_sources
+SELECT id, repo, url, visibility, branch, default_branch, validation_status, validated_at, updated_at
+FROM sources
+ORDER BY repo;
+
+-- name: get_source
+SELECT id, repo, url, visibility, branch, default_branch, validation_status, validated_at, updated_at
+FROM sources
+WHERE id = %s;
+
+-- name: get_source_by_repo
+SELECT id, repo, url, visibility, branch, default_branch, validation_status, validated_at, updated_at
+FROM sources
+WHERE repo = %s;
+
+-- name: insert_source
+INSERT INTO sources (repo, url, visibility, branch, default_branch, validation_status, validated_at, operation_id)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+
+-- name: update_source
+UPDATE sources
+SET url = %s, visibility = %s, branch = %s, default_branch = %s, validation_status = %s, validated_at = %s
+WHERE id = %s;
+
+-- name: delete_source
+DELETE FROM sources WHERE id = %s;
+
+-- name: get_setting
+SELECT setting_value FROM app_settings WHERE setting_key = %s;
+
+-- name: upsert_setting
+INSERT INTO app_settings (setting_key, setting_value)
+VALUES (%s, %s)
+ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value);
+
+-- name: delete_findings_for_repo
+DELETE FROM findings WHERE repo = %s;
+
+-- name: delete_retrievals_for_repo
+DELETE FROM retrieval_sessions WHERE repo = %s;
+
+-- name: delete_runs_for_repo
+DELETE FROM remediation_runs WHERE repo = %s;
+
 -- name: upsert_retrieval
 INSERT INTO retrieval_sessions
     (session_id, operation_id, repo, requested_ref, status, analysis_id, artifact_path, persistence_complete)
@@ -103,3 +160,11 @@ ORDER BY created_at DESC;
 SELECT operation_id, kind, artifact_path, error_text
 FROM write_failures
 WHERE reconciled = 0;
+
+-- name: list_findings
+SELECT session_id, alert_number, repo, instance_ref, analysis_id, operation_id
+FROM findings;
+
+-- name: list_failures
+SELECT operation_id, kind, artifact_path, error_text, reconciled
+FROM write_failures;

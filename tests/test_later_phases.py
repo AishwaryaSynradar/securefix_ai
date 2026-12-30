@@ -13,6 +13,7 @@ from securefix.schemas import CheckName, CheckResult, CheckStatus, ValidationOut
 from securefix.validation.runner import compute_overall
 from test_api import H, make_settings
 from test_phase1 import app_for
+from view_support import connected_app, write_run, write_verified_session
 
 
 def test_missing_mandatory_status_is_not_a_pass():
@@ -56,8 +57,8 @@ def test_finding_identity_compare():
     assert finding_identity("o/r", "py/sql", "a.py", 4) == "o/r|py/sql|a.py|4"
 
 
-def test_investigation_uses_saved_context(tmp_path):
-    settings = make_settings(tmp_path)
+def test_investigation_uses_saved_context(tmp_path, monkeypatch):
+    client, _settings, db, _repo_id = connected_app(tmp_path, monkeypatch)
     folder = tmp_path / "run1"
     folder.mkdir()
     (folder / "summary.json").write_text(json.dumps([{"alert": 7, "final_status": "FAILED"}]), encoding="utf-8")
@@ -71,7 +72,10 @@ def test_investigation_uses_saved_context(tmp_path):
                        "end_line": 4, "message": "sink", "snippet": "execute"}],
         "code_context": [], "context_truncated": False,
     }), encoding="utf-8")
-    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
+    db["runs"]["run1"] = {
+        "run_id": "run1", "operation_id": "run:run1", "repo": "o/r", "ref_name": "refs/heads/main",
+        "json_path": str(folder), "persistence_complete": 1, "created_at": "2026-01-01",
+    }
     data = client.get("/api/alerts/7/investigation").json()
     assert data["context_source"] == "saved"
     assert data["attack_path"] == "saved_sarif"
@@ -89,21 +93,51 @@ def test_local_and_archive_sources_are_unavailable(tmp_path, monkeypatch):
 
 
 def test_intelligence_does_not_invent_findings(tmp_path, monkeypatch):
-    client, _settings = app_for(tmp_path, monkeypatch)
+    client, _settings, _db, _repo_id = connected_app(tmp_path, monkeypatch)
     data = client.get("/api/intelligence").json()
     assert data["findings"] is None and data["findings_available"] is False
     assert data["accepted_rate_denominator"] == "saved alert results"
 
 
 def test_pull_states_stay_separate(tmp_path, monkeypatch):
-    settings = make_settings(tmp_path)
+    client, settings, db, _repo_id = connected_app(tmp_path, monkeypatch)
     monkeypatch.setattr("securefix.cli._github", lambda s: (_ for _ in ()).throw(RuntimeError("offline")))
-    folder = tmp_path / "runpr"
-    folder.mkdir()
-    (folder / "summary.json").write_text(json.dumps([
-        {"alert": 1, "final_status": "PR_CREATED", "pr": "https://github.com/o/r/pull/4"}]), encoding="utf-8")
-    (folder / "alert-1.json").write_text(json.dumps({"repo": "o/r"}), encoding="utf-8")
-    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
+    write_run(settings, db, "runpr", status="PR_CREATED", pr="https://github.com/o/r/pull/4")
     row = client.get("/api/pulls").json()[0]
     assert row["ai_accepted"] is True
     assert row["human_approved"] is None and row["merged"] is None
+    assert row["lookup_status"] == "unavailable"
+
+
+def test_pull_lookup_does_not_infer_missing_merge(tmp_path, monkeypatch):
+    client, settings, db, _repo_id = connected_app(tmp_path, monkeypatch)
+    write_run(settings, db, "runpr", status="PR_CREATED", pr="https://github.com/o/r/pull/4")
+    row = client.get("/api/pulls").json()[0]
+    assert row["lookup_status"] == "unavailable"
+    assert row["ai_accepted"] is True
+    assert row["human_approved"] is None and row["merged"] is None
+
+
+def test_compare_uses_only_configured_repository_and_branch(tmp_path, monkeypatch):
+    client, settings, db, _repo_id = connected_app(tmp_path, monkeypatch)
+    write_verified_session(settings, db, "a", "o/r", "refs/heads/main", "2026-01-01T00:00:00+00:00")
+    write_verified_session(settings, db, "b", "other/repo", "refs/heads/main", "2026-01-03T00:00:00+00:00", findings=[{
+        "repo": "other/repo", "alert_number": 1, "instance_ref": "refs/heads/main", "session_id": "b",
+        "rule_id": "py/other", "path": "app.py", "line": 4,
+    }])
+    write_verified_session(settings, db, "c", "o/r", "refs/heads/dev", "2026-01-04T00:00:00+00:00", findings=[{
+        "repo": "o/r", "alert_number": 1, "instance_ref": "refs/heads/dev", "session_id": "c",
+        "rule_id": "py/dev", "path": "app.py", "line": 4,
+    }])
+    missing = client.get("/api/compare")
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Two retrieval sessions are required for comparison."
+    write_verified_session(settings, db, "d", "o/r", "main", "2026-01-02T00:00:00+00:00", findings=[{
+        "repo": "o/r", "alert_number": 2, "instance_ref": "refs/heads/main", "session_id": "d",
+        "rule_id": "py/second", "path": "app.py", "line": 4,
+    }])
+    data = client.get("/api/compare").json()
+    identities = [row["identity"] for row in data["newly_detected"] + data["resolved"] + data["persistent"]]
+    assert identities
+    assert all(item.startswith("o/r|") for item in identities)
+    assert not any("other/repo" in item or "py/dev" in item for item in identities)

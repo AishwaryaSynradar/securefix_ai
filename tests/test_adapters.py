@@ -2,13 +2,16 @@ import json
 import shutil
 
 import pytest
+from fastapi.testclient import TestClient
 
+from securefix.api import create_app
 from securefix.languages import adapter_status, detect_languages
 from securefix.schemas import CheckName, CheckStatus, FixProposal
 from securefix.validation.adapters import css_error, html_error, linter_command
 from securefix.validation.sandbox import LocalExecutor, Sandbox
 from test_api import H
 from test_phase1 import app_for
+from test_repositories import enable_memory_mysql, mysql_settings
 
 
 def proposal(path, diff):
@@ -115,7 +118,10 @@ def test_php_lint_ignores_existing_phpcs_issues(tmp_path):
 
 
 def test_other_repo_still_cannot_start_a_fix(tmp_path, monkeypatch):
-    client, _settings = app_for(tmp_path, monkeypatch)
+    _client, _settings = app_for(tmp_path, monkeypatch)
+    settings = mysql_settings(tmp_path)
+    enable_memory_mysql(monkeypatch)
+    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
     connected = client.post("/api/sources/github",
                             json={"url": "https://github.com/other/repo", "branch": "main"}, headers=H)
     assert connected.json()["read_only"] is True

@@ -15,6 +15,7 @@ from securefix.schemas import TriageVerdict, ValidationOutcome
 
 from conftest import load_example, load_fixture
 from test_orchestrator import FakeFix, FakePR, FakeReview, FakeValidator
+from view_support import connected_app, write_verified_session
 
 H = {"X-SecureFix": "1"}
 
@@ -88,10 +89,14 @@ def make_settings(tmp_path):
 
 @pytest.fixture()
 def app_client(tmp_path, monkeypatch):
-    settings = make_settings(tmp_path)
     gate = threading.Event()
-    wire(monkeypatch, settings, gate)
-    return TestClient(create_app(settings), base_url="http://127.0.0.1"), gate
+    client, settings, db, _repo_id = connected_app(tmp_path, monkeypatch, wire, gate)
+    write_verified_session(settings, db, "alerts", findings=[
+        {"repo": "o/r", "alert_number": number, "instance_ref": "refs/heads/main", "session_id": "alerts",
+         "rule_id": "py/sql", "severity": "high", "path": "app.py", "line": number}
+        for number in (1, 2, 3)
+    ])
+    return client, gate
 
 
 def start_run(client, alerts):
@@ -152,9 +157,7 @@ def test_api_guards(app_client):
 
 
 def test_failed_run_hides_secrets(tmp_path, monkeypatch):
-    settings = make_settings(tmp_path)
-    wire(monkeypatch, settings, fail=True)
-    client = TestClient(create_app(settings), base_url="http://127.0.0.1")
+    client, _settings, _db, _repo_id = connected_app(tmp_path, monkeypatch, lambda mp, settings, gate=None: wire(mp, settings, fail=True))
     run_id = start_run(client, [1, 2]).json()["run_id"]
     r = wait(client, run_id)
     assert r["state"] == "done" and [a["final_status"] for a in r["alerts"]] == ["NEEDS_HUMAN_REVIEW"] * 2
@@ -170,26 +173,24 @@ def test_failed_run_hides_secrets(tmp_path, monkeypatch):
 
 
 def test_api_error_responses(tmp_path, monkeypatch):
-    settings = make_settings(tmp_path)
-    wire(monkeypatch, settings)
+    client, settings, _db, _repo_id = connected_app(tmp_path, monkeypatch, wire)
 
     def app(**kw):
         return TestClient(create_app(dataclasses.replace(settings, **kw)), base_url="http://127.0.0.1")
 
-    assert app(target_repo="").get("/api/alerts").status_code == 400
-    client = app()
+    assert app(target_repo="").get("/api/alerts").status_code == 404
     assert client.post("/api/runs", json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [1],
                                           "confirmation_id": "x", "sandbox": "docker"}, headers=H).status_code == 422
     monkeypatch.setattr(cli, "build_orchestrator", lambda *a: (_ for _ in ()).throw(cli.LLMError("no key")))
     assert start_run(client, [1]).status_code == 400
     monkeypatch.setattr(cli, "_github", lambda s: (_ for _ in ()).throw(GitHubError("bad ghsecret")))
-    r = client.get("/api/alerts")
+    r = client.post("/api/retrievals", json={}, headers=H)
     assert r.status_code == 502 and r.json()["detail"] == "bad ***"
 
 
-def test_saved_runs_are_masked_and_malformed_ignored(tmp_path):
+def test_saved_runs_are_masked_and_malformed_ignored(tmp_path, monkeypatch):
     import json
-    client = TestClient(create_app(make_settings(tmp_path)), base_url="http://127.0.0.1")
+    client, _settings, _db, _repo_id = connected_app(tmp_path, monkeypatch)
     bad, good = tmp_path / "bad", tmp_path / "good"
     bad.mkdir()
     good.mkdir()
@@ -197,6 +198,7 @@ def test_saved_runs_are_masked_and_malformed_ignored(tmp_path):
     (bad / "alert-1.json").write_text("[]")
     (good / "summary.json").write_text(json.dumps([{"alert": 1, "final_status": "FAILED", "reason": "sksecret"}]))
     (good / "alert-1.json").write_text(json.dumps({"repo": "o/r", "attempts": [], "status_reason": "ghsecret"}))
+    (good / "context-1.json").write_text(json.dumps({"repo": "o/r", "base_ref": "refs/heads/main"}))
     (good / "alert-1.trace.jsonl").write_text(json.dumps({"event": "triage_error", "error": "sksecret"}) + "\n1\n")
     runs = client.get("/api/runs")
     assert [r["run_id"] for r in runs.json()] == ["good"] and "sksecret" not in runs.text

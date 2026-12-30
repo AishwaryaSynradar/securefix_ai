@@ -5,6 +5,7 @@ from __future__ import annotations
 
 # Read records and traces.
 import json
+import shutil
 # Validate run ids.
 import re
 # Background thread and lock.
@@ -18,7 +19,7 @@ from importlib import resources
 from pathlib import Path
 
 # Web framework.
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 # Only answer requests addressed to localhost (blocks DNS rebinding).
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 # Raw HTML and JSON responses.
@@ -31,7 +32,11 @@ from securefix.github.urls import GitHubUrlError, normalize_ref, parse_github_re
 from securefix.identity import compare_findings, finding_identity
 from securefix.isolation import codeql_cli_status, isolation_status
 from securefix.languages import adapter_status, detect_languages, registry
-from securefix.store import DatabaseUnavailable, HistoryStore, reconcile, write_failure
+from securefix.outcomes import derive_record_outcome, interpret_pull
+from securefix.store import (
+    DatabaseUnavailable, HistoryStore, apply_retrieval_verification, normalize_repo, reconcile,
+    safe_write_json, verify_retrieval, write_failure,
+)
 
 # Shared pipeline wiring.
 from securefix import cli
@@ -89,6 +94,22 @@ class ConnectRequest(BaseModel):
     branch: str
 
 
+class RepositoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch: str
+    url: str | None = None
+
+
+class BranchDiscoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str
+
+
+class ValidateConnectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch: str
+
+
 # Turn an alert's trace into the state of each step.
 def progress(events: list[dict], started: bool) -> dict:
     # Every step starts waiting.
@@ -96,7 +117,7 @@ def progress(events: list[dict], started: bool) -> dict:
     # Optional detail per step.
     detail = {key: "" for key, _, _ in STEPS}
     # Current attempt and final status.
-    attempt, final = 0, None
+    attempt, final, reason = 0, None, ""
     # Context is being read until the orchestrator starts.
     if started:
         # In progress.
@@ -127,6 +148,7 @@ def progress(events: list[dict], started: bool) -> dict:
         elif name == "finish":
             # Remember the outcome.
             final = e.get("final_status")
+            reason = e.get("reason") or reason
             if e.get("crashed"):
                 stage = next((k for k, v in state.items() if v == "running"), None) or \
                     ("context" if state["triage"] == "waiting" else None)
@@ -153,6 +175,10 @@ def progress(events: list[dict], started: bool) -> dict:
     if final:
         # Close open steps.
         state = {k: ("skipped" if v == "waiting" else "done" if v == "running" else v) for k, v in state.items()}
+        if reason:
+            for key, value in state.items():
+                if value == "failed":
+                    detail[key] = reason
     # Return steps with their labels.
     return {"attempt": attempt, "final_status": final,
             "steps": [{"title": t, "note": n, "state": state[k], "detail": detail[k]} for k, t, n in STEPS]}
@@ -166,8 +192,9 @@ def create_app(settings: Settings) -> FastAPI:
     lock = threading.Lock()
     # Runs started by this server: id -> live state.
     runs: dict[str, dict] = {}
-    # Dashboard read source. Remediation still uses settings.target_repo and settings.target_ref.
-    connected = {"repo": settings.target_repo, "ref": settings.target_ref or "", "read_only": False}
+    # In-memory read source for pages not yet moved to the repository resolver.
+    # Remediation still uses settings.target_repo and settings.target_ref.
+    connected = {"repo": "", "ref": "", "read_only": True}
     confirmations: dict[str, dict] = {}
 
     # Cross-site protection and security headers.
@@ -246,16 +273,148 @@ def create_app(settings: Settings) -> FastAPI:
     def authorized() -> tuple[str, str]:
         return settings.target_repo, settings.target_ref or ""
 
-    def read_source() -> tuple[str, str]:
-        repo = connected.get("repo") or settings.target_repo
-        ref = connected.get("ref") or settings.target_ref or ""
-        if not repo:
-            raise HTTPException(400, "Connect a GitHub repository or set TARGET_REPO.")
-        return repo, ref
+    def connected_source() -> tuple[str, str]:
+        store = open_repository_store()
+        row = store.selected_repository()
+        if not row:
+            raise HTTPException(400, "Connect a repository before retrieving existing alerts.")
+        if not known_branch(row.get("branch")):
+            raise HTTPException(400, "Connect a repository with a saved branch before retrieving existing alerts.")
+        return row["repo"], normalize_ref(row["branch"])
 
-    # Open alerts of the connected read source.
+    def require_authorized_connection() -> tuple[str, str]:
+        repo, ref = authorized()
+        if not repo or not ref:
+            raise HTTPException(400, "Set TARGET_REPO and TARGET_REF before remediation.")
+        store = open_repository_store()
+        selected = store.selected_repository()
+        if not selected or selected.get("repo") != repo or not same_branch(selected.get("branch"), ref):
+            raise HTTPException(403, "Remediation is authorized only for the configured repository and branch.")
+        return repo, normalize_ref(ref)
+
+    def repository_unavailable() -> HTTPException:
+        return HTTPException(503, "Repository management is unavailable because MySQL cannot be reached.")
+
+    def open_repository_store() -> HistoryStore:
+        store = HistoryStore(settings)
+        if not store.available():
+            raise repository_unavailable()
+        try:
+            store.initialize()
+        except Exception as exc:
+            raise repository_unavailable() from exc
+        return store
+
+    def same_branch(left: str | None, right: str | None) -> bool:
+        if not isinstance(left, str) or not isinstance(right, str):
+            return False
+        if not left.strip() or not right.strip():
+            return False
+        try:
+            return normalize_ref(left) == normalize_ref(right)
+        except GitHubUrlError:
+            return False
+
+    def known_branch(value) -> bool:
+        if not isinstance(value, str) or not value.strip():
+            return False
+        try:
+            normalize_ref(value)
+            return True
+        except GitHubUrlError:
+            return False
+
+    def repository_authorized(repo: str, branch: str | None) -> bool:
+        target_repo, target_ref = authorized()
+        return bool(
+            repo and branch and target_repo and target_ref
+            and repo == target_repo and same_branch(branch, target_ref)
+        )
+
+    def public_repository(row: dict) -> dict:
+        branch = row.get("branch") or None
+        allowed = repository_authorized(row["repo"], branch)
+        return {
+            "id": row["id"],
+            "repo": row["repo"],
+            "url": row["url"],
+            "visibility": row.get("visibility"),
+            "branch": branch,
+            "default_branch": row.get("default_branch"),
+            "validation_status": row.get("validation_status") or "unavailable",
+            "validated_at": str(row["validated_at"]) if row.get("validated_at") else None,
+            "authorized": allowed,
+            "read_only": not allowed,
+        }
+
+    def selected_repository() -> dict | None:
+        store = open_repository_store()
+        return store.selected_repository()
+
+    def github_failure(exc: GitHubError) -> HTTPException:
+        text = safe(exc)
+        status = getattr(exc, "status", None)
+        lowered = text.lower()
+        if status is None:
+            if "not set" in lowered or "invalid or expired" in lowered:
+                return HTTPException(401, "GitHub credentials are missing or invalid.")
+            return HTTPException(502, "GitHub is unavailable.")
+        if status == 401:
+            return HTTPException(401, "GitHub credentials are invalid or expired.")
+        if status == 404:
+            return HTTPException(404, "Repository not found or inaccessible.")
+        if status == 429 or (status == 403 and "rate limit" in lowered):
+            return HTTPException(429, "GitHub rate limit reached. Try again later.")
+        if status == 403:
+            return HTTPException(403, "GitHub denied access to this repository.")
+        return HTTPException(502, "GitHub is unavailable.")
+
+    def discover_branches(url: str) -> dict:
+        try:
+            repo = parse_github_repo_url(url)
+        except GitHubUrlError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        try:
+            client = cli._github(settings)
+            info = client.get_repository(repo)
+            branches = client.list_branches(repo)
+        except GitHubError as exc:
+            raise github_failure(exc) from exc
+        if not branches:
+            raise HTTPException(400, "No branches are available for this repository.")
+        visibility = info.get("visibility") or ("private" if info.get("private") else "public")
+        return {
+            "repo": repo,
+            "visibility": visibility,
+            "private": bool(info.get("private")),
+            "default_branch": info.get("default_branch"),
+            "permissions": info.get("permissions") or {},
+            "branches": branches,
+            "branch_count": len(branches),
+        }
+
+    def validate_github(url: str, branch: str) -> tuple[str, str, dict]:
+        try:
+            repo = parse_github_repo_url(url)
+            ref = normalize_ref(branch)
+        except GitHubUrlError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        discovered = discover_branches(f"https://github.com/{repo}")
+        if ref.removeprefix("refs/heads/") not in discovered["branches"]:
+            raise HTTPException(400, "That branch was not found.")
+        return repo, ref, discovered
+
+    def remember_connection(row: dict) -> None:
+        branch = row.get("branch") or ""
+        connected.update(repo=row["repo"], ref=branch, read_only=not repository_authorized(row["repo"], branch))
+
+    def refuse_if_running() -> None:
+        if active():
+            raise HTTPException(409, "A remediation run is active.")
+
+    # Open alerts of the connected repository. Viewing pages do not use this.
     def open_alerts() -> tuple:
-        repo, ref = read_source()
+        repo, ref = connected_source()
         try:
             client = cli._github(settings)
             return client, client.list_alerts(repo, ref=ref or None)
@@ -284,59 +443,70 @@ def create_app(settings: Settings) -> FastAPI:
     def config():
         # Repository, attempt limit and any active run.
         store = HistoryStore(settings)
+        connected_repo, connected_ref = "", ""
+        database = "available" if store.available() else "unavailable"
+        management = "unavailable"
+        if database == "available":
+            try:
+                store.initialize()
+                selected = store.selected_repository()
+                management = "available"
+            except Exception:
+                selected = None
+            if selected:
+                connected_repo = selected.get("repo") or ""
+                connected_ref = selected.get("branch") or ""
         return {"repo": settings.target_repo, "ref": settings.target_ref, "max_attempts": settings.max_attempts,
-                "active_run": active(), "connected_repo": connected.get("repo") or "",
-                "connected_ref": connected.get("ref") or "",
-                "database": "available" if store.available() else "unavailable"}
+                "active_run": active(), "connected_repo": connected_repo,
+                "connected_ref": connected_ref,
+                "database": database,
+                "repository_management": management}
 
-    # Open alerts with their latest SecureFix status.
+    # Saved alerts for the viewed repository and branch.
     @app.get("/api/alerts")
-    def alerts():
-        # Fetch alerts.
-        _, items = open_alerts()
-        source_repo, source_ref = read_source()
-        # Latest result per alert number.
+    def alerts(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        session = latest_viewed_session(view, verified_only=True)
+        if not session:
+            raise HTTPException(404, "Not retrieved for this repository and branch.")
         latest: dict[int, dict] = {}
-        # Newest runs first.
-        for run in saved_runs():
-            # Only this repository.
-            if run["repo"] == source_repo:
-                # Each result.
-                for line in run["alerts"]:
-                    # Keep the newest.
-                    latest.setdefault(line["alert"], {"status": line["final_status"], "run_id": run["run_id"]})
-        # Alerts still queued or running in the active run.
+        for run in viewed_runs(view):
+            for line in run["alerts"]:
+                latest.setdefault(line["alert"], {"status": line["final_status"], "run_id": run["run_id"]})
         live = runs.get(active() or "", {})
-        # Output rows.
+        active_id = active()
+        live_matches = bool(active_id and run_matches_view(active_id, view))
         rows = []
-        # Each alert.
-        for item in items:
-            # Convert fields.
-            a = alert_from_api(item)
-            # Known status.
-            known = latest.get(a.number, {"status": "NOT_STARTED", "run_id": None})
-            # Part of the active run and not finished yet.
-            if a.number in live.get("alerts", []) and a.number not in live["finished"]:
-                # Show as running.
-                known = {"status": "RUNNING", "run_id": active()}
-            # Add the row.
-            instance_ref = ((item.get("most_recent_instance") or {}).get("ref") or "")
-            rows.append({**a.model_dump(mode="json"), **known, "instance_ref": instance_ref,
-                         "requested_ref": source_ref,
-                         "ref_matches_request": refs_match(item, source_ref) if source_ref else None})
-        # Return rows.
+        for finding in session_findings(session):
+            number = finding.get("alert_number")
+            if not isinstance(number, int):
+                continue
+            known = latest.get(number, {"status": "NOT_STARTED", "run_id": None})
+            if live_matches and number in live.get("alerts", []) and number not in live.get("finished", []):
+                known = {"status": "RUNNING", "run_id": active_id}
+            rows.append({
+                "number": number,
+                "rule_id": finding.get("rule_id") or "",
+                "rule_description": finding.get("rule_id") or "Saved finding",
+                "security_severity_level": finding.get("severity"),
+                "cwe": [],
+                "location": {"path": finding.get("path") or "", "start_line": finding.get("line") or 0},
+                "instance_ref": finding.get("instance_ref") or "",
+                "requested_ref": session.get("requested_ref"),
+                "ref_matches_request": finding.get("ref_matches_request"),
+                **known,
+            })
         return rows
 
     @app.post("/api/runs/confirm")
     def confirm(body: ConfirmRequest):
-        repo, ref = authorized()
-        if not repo or not ref:
-            raise HTTPException(400, "Set TARGET_REPO and TARGET_REF before remediation.")
+        repo, ref = require_authorized_connection()
         try:
             want_ref = normalize_ref(body.ref)
         except GitHubUrlError as exc:
             raise HTTPException(400, str(exc)) from exc
-        if body.repo != repo or want_ref != normalize_ref(ref):
+        if body.repo != repo or want_ref != ref:
             raise HTTPException(403, "Remediation is authorized only for the configured repository and branch.")
         try:
             client = cli._github(settings)
@@ -353,14 +523,12 @@ def create_app(settings: Settings) -> FastAPI:
     # Start a run in the background.
     @app.post("/api/runs", status_code=202)
     def start(body: RunRequest):
-        repo, ref = authorized()
-        if not repo or not ref:
-            raise HTTPException(403, "Remediation is authorized only for the configured repository and branch.")
+        repo, ref = require_authorized_connection()
         try:
             want_ref = normalize_ref(body.ref)
         except GitHubUrlError as exc:
             raise HTTPException(400, str(exc)) from exc
-        if body.repo != repo or want_ref != normalize_ref(ref):
+        if body.repo != repo or want_ref != ref:
             raise HTTPException(403, "Remediation is authorized only for the configured repository and branch.")
         saved = confirmations.get(body.confirmation_id)
         matched = saved and saved["repo"] == repo and saved["ref"] == want_ref
@@ -395,7 +563,7 @@ def create_app(settings: Settings) -> FastAPI:
             run_id = str(uuid.uuid4())
             # Live state.
             live = {"state": "running", "alerts": [a["number"] for a in chosen], "current": None,
-                    "finished": [], "error": None}
+                    "finished": [], "error": None, "repo": repo, "ref": want_ref}
             # Register it.
             runs[run_id] = live
 
@@ -421,13 +589,15 @@ def create_app(settings: Settings) -> FastAPI:
 
     # Saved runs.
     @app.get("/api/runs")
-    def list_runs():
-        # Newest first.
-        return saved_runs()
+    def list_runs(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        return viewed_runs(view)
 
     # Progress of one run.
     @app.get("/api/runs/{run_id}")
-    def run_status(run_id: str):
+    def run_status(run_id: str, repository_id: int | None = Query(default=None)):
+        require_run_view(run_id, repository_id)
         # Folder.
         folder = run_dir(run_id)
         # Live state, if this server started it.
@@ -481,7 +651,8 @@ def create_app(settings: Settings) -> FastAPI:
 
     # One alert's full record.
     @app.get("/api/runs/{run_id}/alerts/{number}")
-    def record(run_id: str, number: int):
+    def record(run_id: str, number: int, repository_id: int | None = Query(default=None)):
+        require_run_view(run_id, repository_id)
         # Folder.
         folder = run_dir(run_id)
         # Record file.
@@ -506,12 +677,16 @@ def create_app(settings: Settings) -> FastAPI:
             data["rule_id"] = json.loads(first[0]).get("rule_id", "") if first else ""
         except (ValueError, AttributeError):
             data["rule_id"] = ""
-        # Return the record.
+        # Return the record with a derived read-only outcome. Stored statuses stay unchanged.
+        data["outcome"] = derive_record_outcome(data)
         return clean(data)
 
     @app.get("/api/sources")
     def sources():
-        return {
+        store = open_repository_store()
+        selected = store.selected_repository()
+        public = public_repository(selected) if selected else None
+        return clean({
             "sources": [
                 {"id": "github", "label": "GitHub repository", "available": True},
                 {"id": "local", "label": "Local project folder", "available": False,
@@ -521,53 +696,266 @@ def create_app(settings: Settings) -> FastAPI:
                 {"id": "archive", "label": "Source archive URL", "available": False,
                  "reason": "Only a public GitHub repository URL is supported."},
             ],
-            "connected_repo": connected.get("repo") or "",
-            "connected_ref": connected.get("ref") or "",
+            "connected_repo": "" if not public else public["repo"],
+            "connected_ref": "" if not public or not public["branch"] else public["branch"],
+            "selected_repository_id": None if not public else public["id"],
+            "selected": public,
             "remediation_repo": settings.target_repo,
             "remediation_ref": settings.target_ref,
-        }
+            "repository_management": "available",
+        })
 
     @app.post("/api/sources/github")
     def connect_github(body: ConnectRequest):
-        try:
-            repo = parse_github_repo_url(body.url)
-            ref = normalize_ref(body.branch)
-        except GitHubUrlError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        try:
-            client = cli._github(settings)
-            info = client.get_repository(repo)
-            branches = client.list_branches(repo)
-        except GitHubError as exc:
-            raise HTTPException(502, safe(exc)) from exc
-        branch_name = ref.removeprefix("refs/heads/")
-        if branch_name not in branches:
-            raise HTTPException(400, "That branch was not found.")
-        authorized_repo, authorized_ref = authorized()
-        read_only = not (repo == authorized_repo and authorized_ref and normalize_ref(authorized_ref) == ref)
-        connected.update(repo=repo, ref=ref, read_only=read_only)
-        store = HistoryStore(settings)
-        persistence = "unavailable"
-        if store.available():
+        repo, ref, info = validate_github(body.url, body.branch)
+        store = open_repository_store()
+        visibility = info.get("visibility") or ("private" if info.get("private") else "public")
+        with lock:
+            refuse_if_running()
             try:
-                store.initialize()
-                visibility = info.get("visibility") or ("private" if info.get("private") else "public")
-                store.execute("upsert_source", (repo, f"https://github.com/{repo}", visibility, f"source:{repo}"))
-                persistence = "complete"
+                row = store.connect_repository(
+                    repo, f"https://github.com/{repo}", visibility, ref, info.get("default_branch"),
+                    datetime.now(UTC).replace(tzinfo=None))
             except Exception as exc:
-                write_failure(settings.retrievals_dir / f"source-{repo.replace('/', '-')}",
-                              f"source:{repo}", "source", safe(exc))
-                persistence = "incomplete"
+                raise HTTPException(
+                    503, "Repository management is unavailable because the repository could not be saved.") from exc
+            remember_connection(row)
+        public = public_repository(row)
         return clean({
+            "id": public["id"],
             "repo": repo,
             "ref": ref,
-            "visibility": info.get("visibility") or ("private" if info.get("private") else "public"),
+            "visibility": visibility,
             "private": bool(info.get("private")),
             "default_branch": info.get("default_branch"),
             "permissions": info.get("permissions") or {},
-            "read_only": read_only,
-            "persistence": persistence,
+            "read_only": public["read_only"],
+            "authorized": public["authorized"],
+            "persistence": "complete",
         })
+
+    def repository_or_404(store: HistoryStore, repository_id: int) -> dict:
+        row = store.get_repository(repository_id)
+        if not row:
+            raise HTTPException(404, "Repository not found.")
+        return row
+
+    def saved_retrieval(repo: str, branch: str | None) -> dict | None:
+        if not branch:
+            return None
+        root = Path(settings.retrievals_dir)
+        if not root.exists():
+            return None
+        matches = []
+        for path in root.glob("*/session.json"):
+            try:
+                session = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if session.get("repo") == repo and same_branch(session.get("requested_ref"), branch):
+                matches.append(session)
+        if not matches:
+            return None
+        latest = sorted(matches, key=lambda item: item.get("created_at", ""), reverse=True)[0]
+        return {
+            "session_id": latest.get("session_id"),
+            "status": latest.get("status"),
+            "alert_count": latest.get("alert_count"),
+            "requested_ref": latest.get("requested_ref"),
+        }
+
+    def remove_local_repository_records(repo: str) -> list[str]:
+        failures = []
+        retrieval_root = Path(settings.retrievals_dir)
+        if retrieval_root.exists():
+            for path in retrieval_root.glob("*/session.json"):
+                try:
+                    session = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if session.get("repo") != repo:
+                    continue
+                try:
+                    shutil.rmtree(path.parent)
+                except OSError as exc:
+                    failures.append(f"{path.parent}: {exc}")
+            investigations = retrieval_root / "investigations"
+            if investigations.exists():
+                for path in investigations.glob("context-*.json"):
+                    try:
+                        context = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    if context.get("repo") != repo:
+                        continue
+                    try:
+                        path.unlink()
+                    except OSError as exc:
+                        failures.append(f"{path}: {exc}")
+        runs_root = Path(settings.runs_dir)
+        if runs_root.exists():
+            for summary in runs_root.glob("*/summary.json"):
+                folder = summary.parent
+                record_repo = ""
+                try:
+                    lines = json.loads(summary.read_text(encoding="utf-8"))
+                    first = folder / f"alert-{lines[0]['alert']}.json" if lines else None
+                    if first and first.exists():
+                        record_repo = json.loads(first.read_text(encoding="utf-8")).get("repo") or ""
+                except (OSError, ValueError, KeyError, TypeError, IndexError):
+                    continue
+                if record_repo != repo:
+                    continue
+                try:
+                    shutil.rmtree(folder)
+                except OSError as exc:
+                    failures.append(f"{folder}: {exc}")
+        return failures
+
+    @app.get("/api/repositories")
+    def list_repositories():
+        store = open_repository_store()
+        selected = store.selected_repository()
+        return clean({
+            "repositories": [public_repository(row) for row in store.list_repositories()],
+            "selected_repository_id": None if not selected else selected["id"],
+        })
+
+    @app.post("/api/repositories/branches")
+    def discover_repository_branches(body: BranchDiscoveryRequest):
+        return clean(discover_branches(body.url))
+
+    @app.post("/api/repositories")
+    def add_repository(body: ConnectRequest):
+        repo, ref, info = validate_github(body.url, body.branch)
+        store = open_repository_store()
+        visibility = info.get("visibility") or ("private" if info.get("private") else "public")
+        with lock:
+            refuse_if_running()
+            if store.get_repository_by_repo(repo):
+                raise HTTPException(409, "That repository is already saved.")
+            try:
+                row = store.save_repository(
+                    repo, f"https://github.com/{repo}", visibility, ref, info.get("default_branch"),
+                    datetime.now(UTC).replace(tzinfo=None))
+            except ValueError as exc:
+                raise HTTPException(409, "That repository is already saved.") from exc
+            except Exception as exc:
+                if "Duplicate" in str(exc) or "duplicate" in str(exc).lower():
+                    raise HTTPException(409, "That repository is already saved.") from exc
+                raise HTTPException(
+                    503, "Repository management is unavailable because the repository could not be saved.") from exc
+        return clean(public_repository(row))
+
+    @app.get("/api/repositories/{repository_id}")
+    def repository_detail(repository_id: int):
+        store = open_repository_store()
+        row = repository_or_404(store, repository_id)
+        detail = public_repository(row)
+        detail["retrieval"] = saved_retrieval(row["repo"], row.get("branch"))
+        if detail["retrieval"] is None:
+            detail["retrieval_status"] = "unavailable"
+        return clean(detail)
+
+    @app.get("/api/repositories/{repository_id}/branches")
+    def saved_repository_branches(repository_id: int):
+        store = open_repository_store()
+        row = repository_or_404(store, repository_id)
+        discovered = discover_branches(row["url"] or f"https://github.com/{row['repo']}")
+        discovered["id"] = row["id"]
+        discovered["saved_branch"] = row.get("branch")
+        return clean(discovered)
+
+    @app.put("/api/repositories/{repository_id}")
+    def update_repository(repository_id: int, body: RepositoryUpdate):
+        store = open_repository_store()
+        row = repository_or_404(store, repository_id)
+        url = body.url or row["url"]
+        try:
+            requested = parse_github_repo_url(url)
+        except GitHubUrlError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if requested != row["repo"]:
+            raise HTTPException(400, "Changing the repository identity requires delete and add.")
+        repo, ref, info = validate_github(f"https://github.com/{row['repo']}", body.branch)
+        visibility = info.get("visibility") or ("private" if info.get("private") else "public")
+        with lock:
+            refuse_if_running()
+            try:
+                updated = store.update_repository(
+                    repository_id, f"https://github.com/{repo}", visibility, ref, info.get("default_branch"),
+                    datetime.now(UTC).replace(tzinfo=None))
+            except Exception as exc:
+                raise HTTPException(
+                    503, "Repository management is unavailable because the repository could not be saved.") from exc
+            selected = store.selected_repository()
+            if selected and selected["id"] == repository_id:
+                remember_connection(updated)
+        return clean(public_repository(updated))
+
+    @app.post("/api/repositories/{repository_id}/select")
+    def select_repository(repository_id: int):
+        store = open_repository_store()
+        row = repository_or_404(store, repository_id)
+        if not row.get("branch"):
+            raise HTTPException(400, "Validate and save a branch before selecting this repository.")
+        repo, ref, info = validate_github(row["url"], row["branch"])
+        visibility = info.get("visibility") or ("private" if info.get("private") else "public")
+        with lock:
+            refuse_if_running()
+            try:
+                selected = store.select_repository(
+                    repository_id, f"https://github.com/{repo}", visibility, ref, info.get("default_branch"),
+                    datetime.now(UTC).replace(tzinfo=None))
+            except Exception as exc:
+                raise HTTPException(
+                    503, "Repository management is unavailable because the repository could not be selected.") from exc
+            remember_connection(selected)
+        return clean(public_repository(selected))
+
+    @app.post("/api/repositories/{repository_id}/validate-connect")
+    def validate_connect_repository(repository_id: int, body: ValidateConnectRequest):
+        store = open_repository_store()
+        row = repository_or_404(store, repository_id)
+        with lock:
+            refuse_if_running()
+            repo, ref, info = validate_github(row["url"] or f"https://github.com/{row['repo']}", body.branch)
+            visibility = info.get("visibility") or ("private" if info.get("private") else "public")
+            try:
+                selected = store.select_repository(
+                    repository_id, f"https://github.com/{repo}", visibility, ref, info.get("default_branch"),
+                    datetime.now(UTC).replace(tzinfo=None))
+            except Exception as exc:
+                raise HTTPException(
+                    503, "Repository management is unavailable because the repository could not be selected.") from exc
+            remember_connection(selected)
+        public = public_repository(selected)
+        public["connected"] = True
+        return clean(public)
+
+    @app.delete("/api/repositories/{repository_id}")
+    def delete_repository(repository_id: int):
+        store = open_repository_store()
+        with lock:
+            refuse_if_running()
+            try:
+                row = store.delete_repository(repository_id)
+            except KeyError as exc:
+                raise HTTPException(404, "Repository not found.") from exc
+            except Exception as exc:
+                raise HTTPException(
+                    503, "Repository management is unavailable because the repository could not be deleted.") from exc
+            if connected.get("repo") == row["repo"]:
+                connected.update(repo="", ref="", read_only=True)
+        failures = remove_local_repository_records(row["repo"])
+        if failures:
+            return JSONResponse({
+                "deleted": True,
+                "cleanup": "incomplete",
+                "detail": "The repository was removed from MySQL, but local file cleanup is incomplete.",
+                "failures": failures,
+            }, status_code=500)
+        return {"deleted": True, "cleanup": "complete", "id": repository_id, "repo": row["repo"]}
 
     def latest_session() -> dict | None:
         root = Path(settings.retrievals_dir)
@@ -583,9 +971,200 @@ def create_app(settings: Settings) -> FastAPI:
             return None
         return sorted(sessions, key=lambda item: item.get("created_at", ""), reverse=True)[0]
 
+    def verified_session(session: dict) -> dict:
+        folder = Path(settings.retrievals_dir) / str(session.get("session_id") or "")
+        store = HistoryStore(settings)
+        if store.available():
+            reconcile(settings, store)
+        if not folder.exists():
+            return {**session, **verify_retrieval(settings, store if store.available() else None, None, session)}
+        try:
+            return apply_retrieval_verification(settings, store if store.available() else None, folder, session)
+        except (OSError, ValueError):
+            result = verify_retrieval(settings, store if store.available() else None, folder, session)
+            result["persistence"] = "incomplete"
+            return {**session, **result}
+
+    def resolve_view(repository_id: int | None) -> dict:
+        store = open_repository_store()
+        connected_row = store.selected_repository()
+        if repository_id is None:
+            row = connected_row
+            if row is None:
+                raise HTTPException(404, "Select a repository.")
+        else:
+            row = store.get_repository(repository_id)
+            if not row:
+                raise HTTPException(404, "Repository not found.")
+        branch = row.get("branch") if known_branch(row.get("branch")) else None
+        return {
+            "store": store,
+            "row": row,
+            "repository_id": row["id"],
+            "repository": row["repo"],
+            "branch": branch,
+            "is_connected": bool(connected_row and connected_row["id"] == row["id"]),
+        }
+
+    def view_context(view: dict, availability: str, retrieval_status: str | None = None) -> dict:
+        return {
+            "repository_id": view["repository_id"],
+            "repository": view["repository"],
+            "branch": view["branch"],
+            "is_connected": view["is_connected"],
+            "availability": availability,
+            "retrieval_status": retrieval_status,
+        }
+
+    def require_view_branch(view: dict) -> str:
+        if not view["branch"]:
+            raise HTTPException(404, "Branch information unavailable.")
+        return view["branch"]
+
+    def session_findings(session: dict) -> list[dict]:
+        session_id = session.get("session_id")
+        repo = normalize_repo(session.get("repo"))
+        findings = session.get("findings")
+        if not session_id or not repo or not isinstance(findings, list):
+            return []
+        kept = []
+        for finding in findings:
+            if not isinstance(finding, dict):
+                continue
+            if finding.get("session_id") and finding.get("session_id") != session_id:
+                continue
+            if normalize_repo(finding.get("repo")) != repo:
+                continue
+            kept.append(finding)
+        return kept
+
+    def session_matches_view(session: dict, view: dict) -> bool:
+        if not view["branch"]:
+            return False
+        if normalize_repo(session.get("repo")) != view["repository"]:
+            return False
+        if not same_branch(session.get("requested_ref"), view["branch"]):
+            return False
+        session_id = session.get("session_id")
+        store = view["store"]
+        try:
+            rows = [row for row in store.fetch("list_retrievals") if row.get("session_id") == session_id]
+        except Exception:
+            rows = []
+        if rows:
+            row = rows[0]
+            if normalize_repo(row.get("repo")) != view["repository"]:
+                return False
+            if not same_branch(row.get("requested_ref"), session.get("requested_ref")):
+                return False
+        return True
+
+    def viewed_sessions(view: dict, verified_only: bool = False) -> list[dict]:
+        root = Path(settings.retrievals_dir)
+        sessions = []
+        if root.exists():
+            for path in root.glob("*/session.json"):
+                try:
+                    session = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(session, dict) or not session_matches_view(session, view):
+                    continue
+                current = verified_session(session)
+                if verified_only and current.get("persistence") != "complete":
+                    continue
+                sessions.append(current)
+        sessions.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+        return sessions
+
+    def latest_viewed_session(view: dict, verified_only: bool = True) -> dict | None:
+        sessions = viewed_sessions(view, verified_only=verified_only)
+        return sessions[0] if sessions else None
+
+    def run_identity(run_id: str, store: HistoryStore | None = None, live: dict | None = None) -> dict | None:
+        folder = settings.runs_dir / run_id
+        if not folder.exists() and not live:
+            return None
+        repos: set[str] = set()
+        branches: set[str] = set()
+        alert_files = list(folder.glob("alert-*.json")) if folder.exists() else []
+        if not alert_files and not live:
+            return None
+        for path in alert_files:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            repo = normalize_repo(data.get("repo") if isinstance(data, dict) else None)
+            if not repo:
+                return None
+            repos.add(repo)
+        for path in folder.glob("context-*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return None
+            if not isinstance(data, dict):
+                return None
+            repo = normalize_repo(data.get("repo"))
+            if data.get("repo") and not repo:
+                return None
+            if repo:
+                repos.add(repo)
+            if not known_branch(data.get("base_ref")):
+                return None
+            branches.add(normalize_ref(data["base_ref"]))
+        if store is not None and store.available():
+            try:
+                rows = [row for row in store.fetch("list_runs") if row.get("run_id") == run_id]
+            except Exception:
+                rows = []
+            if rows:
+                row = rows[0]
+                repo = normalize_repo(row.get("repo"))
+                if not repo or not known_branch(row.get("ref_name")):
+                    return None
+                repos.add(repo)
+                branches.add(normalize_ref(row["ref_name"]))
+        if live:
+            repo = normalize_repo(live.get("repo"))
+            if not repo or not known_branch(live.get("ref")):
+                return None
+            repos.add(repo)
+            branches.add(normalize_ref(live["ref"]))
+        if len(repos) != 1 or len(branches) != 1:
+            return None
+        return {"repo": next(iter(repos)), "branch": next(iter(branches))}
+
+    def run_matches_view(run_id: str, view: dict) -> bool:
+        identity = run_identity(run_id, view["store"], runs.get(run_id))
+        return bool(
+            identity and identity["repo"] == view["repository"] and same_branch(identity["branch"], view["branch"])
+        )
+
+    def viewed_runs(view: dict) -> list[dict]:
+        if not view["branch"]:
+            return []
+        out = []
+        for run in saved_runs():
+            identity = run_identity(run["run_id"], view["store"], runs.get(run["run_id"]))
+            if not identity:
+                continue
+            if identity["repo"] != view["repository"] or not same_branch(identity["branch"], view["branch"]):
+                continue
+            out.append({**run, "repo": identity["repo"], "branch": identity["branch"]})
+        return out
+
+    def require_run_view(run_id: str, repository_id: int | None) -> dict:
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        if not run_matches_view(run_id, view):
+            raise HTTPException(404, "run not found")
+        return view
+
     @app.post("/api/retrievals")
-    def retrieve():
-        repo, ref = read_source()
+    def retrieve(repository_id: int | None = Query(default=None)):
+        repo, ref = connected_source()
         session_id = str(uuid.uuid4())
         folder = Path(settings.retrievals_dir) / session_id
         folder.mkdir(parents=True, exist_ok=True)
@@ -643,7 +1222,24 @@ def create_app(settings: Settings) -> FastAPI:
             "created_at": datetime.now(UTC).isoformat(),
             "note": "SecureFix retrieved existing GitHub CodeQL results. It did not start a scan.",
         }
-        (folder / "session.json").write_text(json.dumps(session, indent=2), encoding="utf-8")
+        try:
+            sha = client.get_branch_sha(repo, ref.removeprefix("refs/heads/"))
+            paths, truncated = client.list_paths(repo, sha)
+            texts = {}
+            package = next((path for path in paths
+                            if path.replace("\\", "/").endswith("package.json")
+                            and "node_modules/" not in path.replace("\\", "/")), None)
+            if package:
+                try:
+                    texts[package] = client.get_file(repo, package, sha)
+                except GitHubError:
+                    texts = {}
+            detected = detect_languages(paths, texts)
+            detected["tree_truncated"] = truncated
+            session["languages"] = detected
+        except (GitHubError, AttributeError):
+            session["languages"] = None
+        safe_write_json(folder / "session.json", session)
         persistence = "complete"
         store = HistoryStore(settings)
         operation_id = f"retrieval:{session_id}"
@@ -661,50 +1257,74 @@ def create_app(settings: Settings) -> FastAPI:
             write_failure(folder, operation_id, "retrieval", safe(exc))
             persistence = "incomplete"
         session["persistence"] = persistence
-        (folder / "session.json").write_text(json.dumps(session, indent=2), encoding="utf-8")
+        safe_write_json(folder / "session.json", session)
+        if store.available():
+            session = apply_retrieval_verification(settings, store, folder, session)
+        else:
+            session = {**session, **verify_retrieval(settings, store, folder)}
         return clean(session)
 
     @app.get("/api/retrievals/latest")
-    def retrieval_latest():
-        session = latest_session()
+    def retrieval_latest(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        session = latest_viewed_session(view, verified_only=False)
         if not session:
             raise HTTPException(404, "No retrieval session yet.")
-        return clean(session)
+        return clean({**session, **view_context(view, "available", session.get("status"))})
 
     @app.get("/api/overview")
-    def overview():
-        session = latest_session()
-        runs_saved = saved_runs()
-        findings = (session or {}).get("findings") or []
-        severity = {"critical": 0, "high": 0, "medium": 0, "low": 0}
-        for finding in findings:
-            level = finding.get("severity")
-            if level in severity:
-                severity[level] += 1
-        store = HistoryStore(settings)
+    def overview(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        connected_row = view["store"].selected_repository()
+        if not view["branch"]:
+            return clean({
+                **view_context(view, "branch_unavailable"),
+                "connected_repo": "" if not connected_row else connected_row.get("repo") or "",
+                "connected_ref": "" if not connected_row else connected_row.get("branch") or "",
+                "database": "available",
+                "retrieval": None,
+                "severity": None,
+                "saved_runs": None,
+                "note": "Counts come from the latest retrieval and saved run files. SecureFix did not start a scan.",
+            })
+        session = latest_viewed_session(view, verified_only=True)
+        findings = session_findings(session) if session else []
+        severity = None
+        if session:
+            severity = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+            for finding in findings:
+                level = finding.get("severity")
+                if level in severity:
+                    severity[level] += 1
+        runs_saved = viewed_runs(view)
         return clean({
-            "connected_repo": connected.get("repo") or "",
-            "connected_ref": connected.get("ref") or "",
-            "database": "available" if store.available() else "unavailable",
+            **view_context(view, "available" if session else "not_retrieved", None if not session else session.get("status")),
+            "connected_repo": "" if not connected_row else connected_row.get("repo") or "",
+            "connected_ref": "" if not connected_row else connected_row.get("branch") or "",
+            "database": "available",
             "retrieval": None if not session else {
                 "session_id": session["session_id"],
-                "label": session["label"],
-                "status": session["status"],
-                "alert_count": session["alert_count"],
+                "label": session.get("label"),
+                "status": session.get("status"),
+                "alert_count": session.get("alert_count"),
                 "persistence": session.get("persistence", "unknown"),
+                "original_failure": session.get("original_failure"),
+                "reconciliation": session.get("reconciliation"),
+                "verification": session.get("verification"),
+                "repo": session.get("repo"),
+                "requested_ref": session.get("requested_ref"),
             },
-            "severity": severity if session else None,
-            "saved_runs": len(runs_saved),
+            "severity": severity,
+            "saved_runs": len(runs_saved) if session or runs_saved else None,
             "note": "Counts come from the latest retrieval and saved run files. SecureFix did not start a scan.",
         })
 
     @app.get("/api/history")
-    def history():
-        store = HistoryStore(settings)
-        if not store.available():
-            return JSONResponse({"database": "unavailable",
-                                 "detail": "History is unavailable because MySQL cannot be reached."},
-                                status_code=503)
+    def history(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        store = view["store"]
         reconcile(settings, store)
         try:
             retrievals = store.fetch("list_retrievals")
@@ -712,58 +1332,125 @@ def create_app(settings: Settings) -> FastAPI:
             failures = store.fetch("list_open_failures")
         except Exception as exc:
             return JSONResponse({"database": "unavailable", "detail": safe(exc)}, status_code=503)
-        incomplete = [row for row in retrievals + run_rows if not row.get("persistence_complete")]
-        return clean({"database": "available", "retrievals": retrievals, "runs": run_rows,
-                      "open_failures": failures, "incomplete": bool(incomplete or failures),
+        verified = []
+        seen = set()
+        for row in retrievals:
+            session_id = row.get("session_id")
+            folder = Path(settings.retrievals_dir) / str(session_id or "")
+            session = row
+            if folder.exists():
+                try:
+                    session = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    session = row
+            if not session_matches_view(session if isinstance(session, dict) else row, view):
+                continue
+            seen.add(session_id)
+            if folder.exists():
+                try:
+                    result = apply_retrieval_verification(settings, store, folder, row)
+                except (OSError, ValueError):
+                    result = verify_retrieval(settings, store, folder, row)
+                    result["persistence"] = "incomplete"
+            else:
+                result = verify_retrieval(settings, store, None, row)
+            verified.append({**row, **result})
+        root = Path(settings.retrievals_dir)
+        if root.exists():
+            for path in root.glob("*/session.json"):
+                if path.parent.name in seen:
+                    continue
+                try:
+                    session = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if not session_matches_view(session, view):
+                    continue
+                verified.append({**session, **verify_retrieval(settings, store, path.parent)})
+        matched_runs = []
+        for row in run_rows:
+            identity = run_identity(str(row.get("run_id") or ""), store, runs.get(str(row.get("run_id") or "")))
+            if identity and identity["repo"] == view["repository"] and same_branch(identity["branch"], view["branch"]):
+                matched_runs.append(row)
+        attributed_failures = []
+        for failure in failures:
+            artifact = str(failure.get("artifact_path") or "")
+            session_id = Path(artifact).name
+            folder = Path(settings.retrievals_dir) / session_id
+            run_folder = settings.runs_dir / session_id
+            owned = False
+            if (folder / "session.json").exists():
+                try:
+                    session = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+                    owned = session_matches_view(session, view)
+                except (OSError, ValueError):
+                    owned = False
+            elif run_folder.exists():
+                owned = run_matches_view(session_id, view)
+            if owned:
+                attributed_failures.append(failure)
+        incomplete = [row for row in verified if row.get("persistence") != "complete"]
+        incomplete += [row for row in matched_runs if not row.get("persistence_complete")]
+        return clean({**view_context(view, "available"), "database": "available", "retrievals": verified,
+                      "runs": matched_runs, "open_failures": attributed_failures,
+                      "incomplete": bool(incomplete or attributed_failures),
                       "note": "MySQL stores paths to the JSON artifacts under runs/ and retrievals/."})
 
-    def saved_record(number: int) -> dict | None:
-        for run in saved_runs():
-            path = settings.runs_dir / run["run_id"] / f"alert-{number}.json"
-            if path.exists():
+    def saved_investigation(number: int, view: dict) -> tuple[dict, dict | None] | None:
+        for run in viewed_runs(view):
+            context_path = settings.runs_dir / run["run_id"] / f"context-{number}.json"
+            record_path = settings.runs_dir / run["run_id"] / f"alert-{number}.json"
+            if not context_path.exists():
+                continue
+            try:
+                ctx = json.loads(context_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if normalize_repo(ctx.get("repo")) != view["repository"] or not same_branch(ctx.get("base_ref"), view["branch"]):
+                continue
+            alert = ctx.get("alert") if isinstance(ctx.get("alert"), dict) else {}
+            if alert.get("number") not in (None, number):
+                continue
+            record = None
+            if record_path.exists():
                 try:
-                    return json.loads(path.read_text(encoding="utf-8"))
+                    record = json.loads(record_path.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
+                    record = None
+                if record and normalize_repo(record.get("repo")) != view["repository"]:
                     continue
-        return None
-
-    def saved_context(number: int) -> dict | None:
-        for run in saved_runs():
-            path = settings.runs_dir / run["run_id"] / f"context-{number}.json"
-            if path.exists():
-                try:
-                    return json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    continue
+            return ctx, record
         path = Path(settings.retrievals_dir) / "investigations" / f"context-{number}.json"
         if path.exists():
             try:
-                return json.loads(path.read_text(encoding="utf-8"))
+                ctx = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 return None
+            if normalize_repo(ctx.get("repo")) != view["repository"] or not same_branch(ctx.get("base_ref"), view["branch"]):
+                return None
+            alert = ctx.get("alert") if isinstance(ctx.get("alert"), dict) else {}
+            if alert.get("number") not in (None, number):
+                return None
+            session = latest_viewed_session(view, verified_only=False)
+            owned = False
+            if session:
+                owned = any(finding.get("alert_number") == number for finding in session_findings(session))
+            if not owned:
+                return None
+            return ctx, None
         return None
 
     @app.get("/api/alerts/{number}/investigation")
-    def investigation(number: int):
-        record = saved_record(number)
-        ctx = saved_context(number)
-        source = "saved"
-        if ctx is None:
-            repo, _ref = read_source()
-            try:
-                client = cli._github(settings)
-                alert = client.get_alert(repo, number)
-                built = ContextBuilder(client, settings.context_window, settings.context_max_lines).build(
-                    repo, alert, f"investigate-{number}")
-            except (GitHubError, KeyError, ValueError) as exc:
-                raise HTTPException(502, safe(exc)) from exc
-            folder = Path(settings.retrievals_dir) / "investigations"
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / f"context-{number}.json").write_text(built.model_dump_json(indent=2), encoding="utf-8")
-            ctx = json.loads(built.model_dump_json())
-            source = "github"
+    def investigation(number: int, repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        found = saved_investigation(number, view)
+        if not found:
+            raise HTTPException(404, "Investigation not found for this repository and branch.")
+        ctx, record = found
         flow = ctx.get("data_flow") or []
         return clean({
+            **view_context(view, "available"),
             "alert": ctx.get("alert"),
             "repo": ctx.get("repo"),
             "ref": ctx.get("base_ref"),
@@ -772,34 +1459,24 @@ def create_app(settings: Settings) -> FastAPI:
             "context_truncated": ctx.get("context_truncated"),
             "triage": None if not record else record.get("triage"),
             "review": None if not record or not record.get("attempts") else record["attempts"][-1].get("review"),
-            "context_source": source,
+            "context_source": "saved",
             "attack_path": "unavailable" if not flow else "saved_sarif",
             "note": "Attack-path steps come from saved SARIF data flow. Missing steps are unavailable.",
         })
 
     @app.get("/api/languages")
-    def languages():
-        repo, ref = read_source()
-        try:
-            client = cli._github(settings)
-            sha = client.get_branch_sha(repo, (ref or "refs/heads/main").removeprefix("refs/heads/"))
-            paths, truncated = client.list_paths(repo, sha)
-            texts = {}
-            package = next((path for path in paths
-                            if path.replace("\\", "/").endswith("package.json")
-                            and "node_modules/" not in path.replace("\\", "/")), None)
-            if package:
-                try:
-                    texts[package] = client.get_file(repo, package, sha)
-                except GitHubError:
-                    texts = {}
-        except GitHubError as exc:
-            raise HTTPException(502, safe(exc)) from exc
-        detected = detect_languages(paths, texts)
-        detected["tree_truncated"] = truncated
-        detected["adapters"] = [adapter_status(name) for name in detected["languages"]]
+    def languages(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        session = latest_viewed_session(view, verified_only=True)
+        snapshot = None if not session else session.get("languages")
+        if not isinstance(snapshot, dict) or not snapshot.get("languages"):
+            raise HTTPException(404, "Language data unavailable.")
+        detected = dict(snapshot)
+        detected["adapters"] = [adapter_status(name) for name in detected.get("languages") or {}]
         detected["isolation"] = isolation_status()
         detected["codeql_cli"] = codeql_cli_status()
+        detected.update(view_context(view, "available", session.get("status")))
         return detected
 
     @app.get("/api/adapters")
@@ -834,7 +1511,8 @@ def create_app(settings: Settings) -> FastAPI:
         github_only()
 
     @app.get("/api/runs/{run_id}/alerts/{number}/patch")
-    def patch(run_id: str, number: int):
+    def patch(run_id: str, number: int, repository_id: int | None = Query(default=None)):
+        require_run_view(run_id, repository_id)
         path = run_dir(run_id) / f"alert-{number}.json"
         if not path.exists():
             raise HTTPException(404, "result not found")
@@ -848,11 +1526,11 @@ def create_app(settings: Settings) -> FastAPI:
         return {"run_id": run_id, "alert": number, "unified_diff": diff}
 
     @app.get("/api/pulls")
-    def pulls():
+    def pulls(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
         rows = []
-        client = None
-        github_ok = True
-        for run in saved_runs():
+        for run in viewed_runs(view):
             for line in run["alerts"]:
                 pr = line.get("pr")
                 if not pr:
@@ -862,37 +1540,30 @@ def create_app(settings: Settings) -> FastAPI:
                 if number is None and isinstance(url, str):
                     found = re.search(r"/pull/(\d+)", url)
                     number = int(found.group(1)) if found else None
-                human_approved = None
-                merged = None
-                github_state = "unknown"
-                if number and run.get("repo") and github_ok:
-                    try:
-                        client = client or cli._github(settings)
-                        remote = client.get_pull(run["repo"], number)
-                        reviews = client.list_pull_reviews(run["repo"], number)
-                        merged = bool(remote.get("merged"))
-                        states = [review.get("state") for review in reviews]
-                        human_approved = True if "APPROVED" in states else False if states else None
-                        github_state = remote.get("state") or "unknown"
-                    except Exception:
-                        github_ok = False
-                        github_state = "unknown"
+                draft = pr.get("draft") if isinstance(pr, dict) else None
                 rows.append({
                     "run_id": run["run_id"], "repo": run["repo"], "alert": line["alert"],
                     "url": url, "ai_accepted": line.get("final_status") == "PR_CREATED",
-                    "human_approved": human_approved, "merged": merged, "github_state": github_state,
-                    "note": "AI accepted, human approved, and merged are separate states. SecureFix never merges.",
+                    "lookup_status": "unavailable", "lookup_error": "", "human_approved": None,
+                    "merged": None, "draft": draft if isinstance(draft, bool) else None,
+                    "github_state": "unknown",
+                    "pull_request": "draft_recorded" if draft is True else "unknown",
+                    "reviewer": None, "reviewed_at": None, "review_state": None,
+                    "note": "AI accepted, human approved, merge, and GitHub lookup are separate states. SecureFix never merges.",
                 })
         return rows
 
     @app.get("/api/intelligence")
-    def intelligence():
-        session = latest_session()
-        runs_saved = saved_runs()
-        finished = [line for run in runs_saved for line in run["alerts"]]
+    def intelligence(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        session = latest_viewed_session(view, verified_only=True)
+        findings = session_findings(session) if session else []
+        finished = [line for run in viewed_runs(view) for line in run["alerts"]]
         accepted = [line for line in finished if line.get("final_status") == "PR_CREATED"]
         return {
-            "findings": None if not session else len(session.get("findings") or []),
+            **view_context(view, "available" if session else "not_retrieved", None if not session else session.get("status")),
+            "findings": None if not session else len(findings),
             "finding_denominator": "alerts in the latest retrieval session",
             "findings_available": bool(session),
             "runs": len(finished),
@@ -904,21 +1575,15 @@ def create_app(settings: Settings) -> FastAPI:
         }
 
     @app.get("/api/compare")
-    def compare_sessions():
-        root = Path(settings.retrievals_dir)
-        sessions = []
-        if root.exists():
-            for path in root.glob("*/session.json"):
-                try:
-                    sessions.append(json.loads(path.read_text(encoding="utf-8")))
-                except (OSError, ValueError):
-                    continue
-        sessions.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    def compare_sessions(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
+        sessions = viewed_sessions(view, verified_only=True)
         if len(sessions) < 2:
             raise HTTPException(404, "Two retrieval sessions are required for comparison.")
         def rows(session):
             out = []
-            for finding in session.get("findings") or []:
+            for finding in session_findings(session):
                 path = finding.get("path") or ""
                 line = int(finding.get("line") or 0)
                 out.append({**finding, "path": path, "line": line,
@@ -928,38 +1593,53 @@ def create_app(settings: Settings) -> FastAPI:
         return compare_findings(rows(sessions[1]), rows(sessions[0]))
 
     @app.get("/api/audit")
-    def audit():
+    def audit(repository_id: int | None = Query(default=None)):
+        view = resolve_view(repository_id)
+        require_view_branch(view)
         events = []
-        for run in saved_runs():
+        for run in viewed_runs(view):
             events.append({"kind": "run", "id": run["run_id"], "repo": run["repo"],
                            "path": str(settings.runs_dir / run["run_id"])})
-        root = Path(settings.retrievals_dir)
-        if root.exists():
-            for path in root.glob("*/session.json"):
-                events.append({"kind": "retrieval", "id": path.parent.name, "path": str(path)})
-            for path in root.glob("*/persistence.json"):
-                events.append({"kind": "persistence", "id": path.parent.name, "path": str(path)})
-        store = HistoryStore(settings)
-        database = "available" if store.available() else "unavailable"
+        for session in viewed_sessions(view, verified_only=False):
+            session_id = session.get("session_id")
+            folder = Path(settings.retrievals_dir) / str(session_id or "")
+            events.append({"kind": "retrieval", "id": session_id, "repo": session.get("repo"),
+                           "path": str(folder / "session.json")})
+            persistence = folder / "persistence.json"
+            if persistence.exists():
+                events.append({"kind": "persistence", "id": session_id, "path": str(persistence)})
+        store = view["store"]
         mysql_rows = []
-        if database == "available":
-            try:
-                reconcile(settings, store)
-                mysql_rows = store.fetch("list_retrievals") + store.fetch("list_runs")
-            except Exception:
-                database = "unavailable"
-        return {"database": database, "events": events, "mysql": mysql_rows,
+        try:
+            reconcile(settings, store)
+            for row in store.fetch("list_retrievals"):
+                folder = Path(settings.retrievals_dir) / str(row.get("session_id") or "")
+                session = row
+                if (folder / "session.json").exists():
+                    try:
+                        session = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        session = row
+                if session_matches_view(session if isinstance(session, dict) else row, view):
+                    mysql_rows.append(row)
+            for row in store.fetch("list_runs"):
+                if run_matches_view(str(row.get("run_id") or ""), view):
+                    mysql_rows.append(row)
+        except Exception:
+            return JSONResponse({"database": "unavailable", "detail": "Audit is unavailable because MySQL cannot be reached."},
+                                status_code=503)
+        return {**view_context(view, "available"), "database": "available", "events": events, "mysql": mysql_rows,
                 "note": "JSON artifacts stay on disk. MySQL history is listed only when the database is available."}
 
     @app.post("/api/investigations")
-    def batch_investigation(body: dict):
+    def batch_investigation(body: dict, repository_id: int | None = Query(default=None)):
         alerts = (body or {}).get("alerts") or []
         if not isinstance(alerts, list) or not alerts or len(alerts) > 20:
             raise HTTPException(400, "Select between 1 and 20 alerts to investigate.")
         results = []
         for number in alerts:
             try:
-                results.append(investigation(int(number)))
+                results.append(investigation(int(number), repository_id))
             except HTTPException as exc:
                 results.append({"alert": number, "error": exc.detail})
         return {"investigations": results, "remediation_started": False}
