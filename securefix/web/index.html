@@ -13,7 +13,7 @@
   --sidebar: 248px;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; }
+html, body { margin: 0; min-height: 100%; overflow-x: hidden; }
 body { background: var(--paper); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
 a { color: var(--act); }
 .skip { position: absolute; left: 12px; top: -40px; background: var(--sheet); color: var(--ink); padding: 8px 12px; z-index: 20; }
@@ -32,7 +32,7 @@ a { color: var(--act); }
 #repo { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-box { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 280px; }
 .view-box label { color: var(--muted); font-size: 13px; }
-.view-box select { min-width: 0; flex: 1 1 220px; max-width: 420px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); color: var(--ink); }
+.view-box input, .view-box select { min-width: 0; flex: 1 1 160px; max-width: 280px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); color: var(--ink); }
 .view-status { color: var(--muted); font-size: 13px; }
 .icon-btn { background: var(--sheet); border: 1px solid var(--line); color: var(--ink); width: 36px; height: 36px; display: inline-grid; place-items: center; cursor: pointer; border-radius: var(--radius); }
 .menu-btn { display: none; }
@@ -165,6 +165,7 @@ blockquote .code { display: block; white-space: pre-wrap; }
 .dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); font-size: 12px; }
 .steps-guide .done .dot { background: var(--good); border-color: var(--good); color: #fff; }
 .confirm { border: 1px solid var(--line); background: var(--sheet); border-radius: var(--radius); padding: 14px; margin-top: 12px; }
+.confirm[aria-modal="true"] { box-shadow: var(--shadow); outline: 2px solid var(--act); }
 .repo-list { display: grid; gap: 12px; }
 .repo-card { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; display: grid; gap: 12px; }
 .repo-card.checked { border-color: var(--act); background: #f7fbff; }
@@ -191,8 +192,10 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
   .collapse-btn { display: none; }
   main { padding: 18px 14px 56px; }
   .checks li { grid-template-columns: 1fr; }
-  .view-box { flex-basis: 100%; }
-  .view-box select { max-width: none; }
+  .view-box { flex-basis: 100%; flex-wrap: wrap; }
+  .view-box select, .view-box input { max-width: none; }
+  .view-status { flex: 1 1 100%; }
+  #repo { white-space: normal; }
 }
 @media (max-width: 760px) {
   .pair { grid-template-columns: minmax(0, 1fr); }
@@ -221,10 +224,11 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
     <a href="#/vulnerabilities" data-page="vulnerabilities" title="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3 2 21h20L12 3zm0 6 5.5 10h-11L12 9zm-1 3h2v4h-2v-4zm0 5h2v2h-2v-2z"/></svg><span class="nav-label">Alerts</span></a>
     <a href="#/workspace" data-page="workspace" title="Fixes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m14.7 6.3 3 3-8.4 8.4H6.3v-3l8.4-8.4zM16.1 5l1.4-1.4a1 1 0 0 1 1.4 0l1.5 1.5a1 1 0 0 1 0 1.4L19 8 16.1 5z"/></svg><span class="nav-label">Fixes</span></a>
     <a href="#/pulls" data-page="pulls" title="Pull requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4a3 3 0 0 1 1 5.8V14a3 3 0 1 1-2 0V9.8A3 3 0 0 1 7 4zm10 10.2V9.8A3 3 0 1 1 19 9v5.2a3 3 0 1 1-2 0zM7 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm10 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-10a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg><span class="nav-label">Pull requests</span></a>
-    <div class="nav-group">Records</div>
+    <div class="nav-group">Insights</div>
     <a href="#/languages" data-page="languages" title="Languages"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm0 6h10v2H4v-2zm0 6h16v2H4v-2zm12-6h4v2h-4v-2z"/></svg><span class="nav-label">Languages</span></a>
     <a href="#/intelligence" data-page="intelligence" title="Intelligence"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 19V9h3v10H5zm5 0V5h3v14h-3zm5 0v-7h3v7h-3z"/></svg><span class="nav-label">Intelligence</span></a>
     <a href="#/compare" data-page="compare" title="Compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 7h11l-2-2 1.4-1.4L22.8 8l-5.4 4.4L16 11l2-2H7V7zm10 10H6l2 2-1.4 1.4L1.2 16l5.4-4.4L8 13l-2 2h11v2z"/></svg><span class="nav-label">Compare</span></a>
+    <div class="nav-group">Records</div>
     <a href="#/history" data-page="history" title="History"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5a7 7 0 1 1-6.3 4H3l3.5-4L10 9H7.8A5 5 0 1 0 12 7V5zm-1 4h2v4.2l3 1.8-1 1.7-4-2.4V9z"/></svg><span class="nav-label">History</span></a>
     <a href="#/audit" data-page="audit" title="Audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 3h9l5 5v13H6V3zm8 1.5V9h4.5L14 4.5zM8 12h8v2H8v-2zm0 4h8v2H8v-2z"/></svg><span class="nav-label">Audit</span></a>
   </nav>
@@ -236,6 +240,7 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
     <span id="repo"></span>
     <div class="view-box">
       <label for="view-repo">Viewing</label>
+      <input id="view-repo-search" type="search" placeholder="Search repositories" aria-label="Search saved repositories" disabled>
       <select id="view-repo" aria-label="View saved repository" disabled>
         <option value="">Loading repositories…</option>
       </select>
@@ -320,6 +325,7 @@ const PLAIN = [
   [/^run not found|^result not found/, "This result couldn't be found."],
   [/^Request failed/, "Something went wrong with that request."],
   [/^cross-site request refused/, "The request was refused for security reasons. Reload the page and try again."],
+  [/Fixing Branch:|TARGET_REF:/, ""],
   [/read-only|authorized only/, "AI Fix is not authorized for this repository or branch."],
   [/Two retrieval sessions/, "Compare needs two retrieval sessions. Retrieve existing alerts again after an earlier retrieval."],
   [/History is unavailable|MySQL/, "History is unavailable because MySQL cannot be reached."],
@@ -405,13 +411,21 @@ function connectedPath(path) {
 }
 async function latestRetrieval(connectedOnly) {
   try { return await api(connectedOnly ? connectedPath("/api/retrievals/latest") : viewedPath("/api/retrievals/latest")); }
-  catch (e) { if (e.status === 404) return null; throw e; }
+  catch (e) {
+    if (/Branch information unavailable/i.test((e && (e.detail || e.message)) || "")) throw e;
+    if (e.status === 404) return null;
+    throw e;
+  }
 }
 const words = s => (s || "").replaceAll("_", " ").toLowerCase().replace(/^./, c => c.toUpperCase());
 const known = (map, value, missing = "Unknown") => value == null || value === "" ? missing : (map[value] || "Unknown");
 const tag = (kind, text) => h("span", { class: `tag ${kind || "UNKNOWN"}` }, text || "Unknown");
 const status = s => tag(STATUS[s] ? s : "UNKNOWN", known(STATUS, s));
-const plain = msg => (PLAIN.find(([re]) => re.test(msg || "")) || [])[1] || null;
+const plain = msg => {
+  const hit = PLAIN.find(([re]) => re.test(msg || ""));
+  if (!hit || hit[1] === "") return null;
+  return hit[1];
+};
 const recover = msg => (RECOVERY.find(([re]) => re.test(msg || "")) || [])[1] || null;
 const tech = raw => raw ? h("details", {}, h("summary", {}, "Technical details"), h("pre", { class: "out" }, raw)) : null;
 const checkNames = msg => Object.keys(CHECKS).filter(k => msg.includes(`'${k}'`)).map(k => CHECKS[k][0]).join(", ");
@@ -455,9 +469,54 @@ function repoFacts(cfg, sources) {
   const configuredRef = (sources && sources.remediation_ref) || cfg.ref || "";
   const connectedRepo = (sources && sources.connected_repo) || cfg.connected_repo || "";
   const connectedRef = (sources && sources.connected_ref) || cfg.connected_ref || "";
+  const connectedFixingRef = (sources && sources.connected_fixing_ref) || cfg.connected_fixing_ref || "";
   const connected = Boolean(connectedRepo);
-  const authorized = connected && Boolean(configuredRepo) && connectedRepo === configuredRepo && sameRef(connectedRef || configuredRef, configuredRef);
-  return { configuredRepo, configuredRef, connectedRepo, connectedRef, connected, authorized, readOnly: connected && !authorized };
+  const authorized = connected && Boolean(configuredRepo) && Boolean(connectedRef) && Boolean(connectedFixingRef)
+    && connectedRepo === configuredRepo && sameRef(connectedRef, configuredRef) && !sameRef(connectedRef, connectedFixingRef);
+  const branchConflict = connected && connectedRepo === configuredRepo && Boolean(configuredRef)
+    && (!connectedRef || !sameRef(connectedRef, configuredRef));
+  return { configuredRepo, configuredRef, connectedRepo, connectedRef, connectedFixingRef, connected, authorized, readOnly: connected && !authorized, branchConflict };
+}
+function authLabel(facts) {
+  if (!facts.connected) return "Not available";
+  if (!facts.connectedRef) return "Read-only. Checking branch unavailable.";
+  if (!facts.connectedFixingRef) return "Read-only. Fixing Branch unavailable.";
+  if (facts.authorized) return "AI Fix authorized";
+  if (facts.branchConflict) return `AI Fix is not authorized. Connected checking branch: ${branchName(facts.connectedRef)}. Configured TARGET_REF: ${branchName(facts.configuredRef)}.`;
+  return "Read-only";
+}
+function viewingLabel() {
+  const viewing = viewedRepo();
+  return viewing ? `${viewing.repo}${viewing.branch ? ` (${branchName(viewing.branch)})` : " (branch unavailable)"}` : "Select a repository";
+}
+function viewRepository(id) {
+  viewedId = id;
+  sessionStorage.setItem(VIEW_KEY, String(id));
+  renderViewOptions();
+  route();
+}
+let lastDialog = null;
+function showDialog(host, box, opener, focusEl) {
+  box.setAttribute("role", "dialog");
+  box.setAttribute("aria-modal", "true");
+  lastDialog = { host, opener };
+  host.replaceChildren(box);
+  box.setAttribute("tabindex", "-1");
+  const target = focusEl && !focusEl.disabled ? focusEl : box;
+  target.focus();
+}
+function hideDialog() {
+  if (!lastDialog) return;
+  lastDialog.host.replaceChildren();
+  if (lastDialog.opener) lastDialog.opener.focus();
+  lastDialog = null;
+}
+function savedDataState(err) {
+  if (!err) return null;
+  if (err.status === 404 && /Branch information unavailable/i.test(err.detail || err.message || "")) {
+    return h("p", { class: "muted" }, "Branch information unavailable. Saved data cannot be shown.");
+  }
+  return errorBox(err);
 }
 function fact(label, value) { return h("div", { class: "fact" }, h("span", {}, label), value || "Not available"); }
 function triState(value, yes, no) { return value === true ? yes : value === false ? no : "Unknown"; }
@@ -481,20 +540,38 @@ function setMenu(open) {
 }
 function currentRepo(facts) { return facts.connectedRepo || ""; }
 function showRepo(facts) {
-  const viewing = viewedRepo();
   document.getElementById("repo").textContent = facts.connected
-    ? `Connected: ${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : ""}${facts.readOnly ? " · Read-only" : facts.authorized ? " · Authorized" : ""}`
+    ? `Connected: ${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}${facts.readOnly ? " · Read-only" : facts.authorized ? " · AI Fix authorized" : ""}`
     : facts.configuredRepo ? `Configured: ${facts.configuredRepo}. No repository connected.` : "No repository connected";
   const status = document.getElementById("view-status");
-  if (status) {
-    status.textContent = viewing
-      ? `Viewing: ${viewing.repo}${viewing.branch ? ` (${branchName(viewing.branch)})` : " (branch unavailable)"}`
-      : "Select a repository";
+  if (status) status.textContent = `Viewing: ${viewingLabel()}`;
+}
+function renderViewOptions() {
+  const select = document.getElementById("view-repo");
+  const search = document.getElementById("view-repo-search");
+  const query = ((search && search.value) || "").trim().toLowerCase();
+  const rows = viewCatalog.repositories || [];
+  const options = [h("option", { value: "" }, rows.length ? "Select a repository" : "No saved repositories")];
+  for (const row of rows) {
+    const branch = row.branch ? branchName(row.branch) : "branch unavailable";
+    const label = `${row.repo} · ${branch}`;
+    if (query && row.id !== viewedId && !label.toLowerCase().includes(query) && !(row.visibility || "").toLowerCase().includes(query)) continue;
+    const marks = [];
+    if (row.id === viewCatalog.selected_repository_id) marks.push("Connected");
+    if (row.id === viewedId) marks.push("Viewing");
+    const visibility = row.visibility === "private" ? "Private" : row.visibility === "public" ? "Public" : "Unknown";
+    options.push(h("option", { value: String(row.id) }, `${label} · ${visibility}${marks.length ? ` · ${marks.join(" · ")}` : ""}`));
   }
+  select.replaceChildren(...options);
+  select.value = viewedId ? String(viewedId) : "";
+  select.disabled = !rows.length;
+  if (search) search.disabled = !rows.length;
 }
 async function loadViewCatalog() {
   const select = document.getElementById("view-repo");
+  const search = document.getElementById("view-repo-search");
   select.disabled = true;
+  if (search) search.disabled = true;
   select.replaceChildren(h("option", { value: "" }, "Loading repositories…"));
   try {
     const listed = await api("/api/repositories");
@@ -506,17 +583,7 @@ async function loadViewCatalog() {
     viewedId = exists ? savedId : (listed.selected_repository_id || null);
     if (viewedId) sessionStorage.setItem(VIEW_KEY, String(viewedId));
     else sessionStorage.removeItem(VIEW_KEY);
-    const options = [h("option", { value: "" }, (listed.repositories || []).length ? "Select a repository" : "No saved repositories")];
-    for (const row of listed.repositories || []) {
-      const marks = [];
-      if (row.id === listed.selected_repository_id) marks.push("Connected");
-      if (row.id === viewedId) marks.push("Viewing");
-      const visibility = row.visibility === "private" ? "Private" : row.visibility === "public" ? "Public" : "Unknown";
-      options.push(h("option", { value: String(row.id) }, `${row.repo} · ${visibility}${marks.length ? ` · ${marks.join(" · ")}` : ""}`));
-    }
-    select.replaceChildren(...options);
-    select.value = viewedId ? String(viewedId) : "";
-    select.disabled = !(listed.repositories || []).length;
+    renderViewOptions();
   } catch (e) {
     viewCatalog = { repositories: [], selected_repository_id: null };
     viewedId = null;
@@ -781,6 +848,7 @@ function outcomePanel(outcome, pull) {
 }
 
 function gettingStarted(facts, overview, alerts, runs, pulls) {
+  const saved = viewCatalog.repositories || [];
   const reviewDone = Array.isArray(alerts) && alerts.some(a => REVIEW_DONE.includes(a.status));
   const repo = currentRepo(facts) || facts.configuredRepo;
   const resultDone = Array.isArray(runs) && runs.some(run => (!run.repo || !repo || run.repo === repo) &&
@@ -788,7 +856,9 @@ function gettingStarted(facts, overview, alerts, runs, pulls) {
   const draftDone = (Array.isArray(pulls) && pulls.some(row => !repo || !row.repo || row.repo === repo)) ||
     (Array.isArray(alerts) && alerts.some(a => a.status === "PR_CREATED"));
   const steps = [
-    { title: "Connect repository", done: facts.connected, href: "#/repository", action: "Connect repository" },
+    { title: "Add a repository", done: saved.length > 0, href: "#/repository", action: "Add Repository" },
+    { title: "Choose a checking branch and a Fixing Branch", done: saved.some(row => row.branch && row.fixing_branch), href: "#/repository", action: "Choose branches" },
+    { title: "Validate and Connect", done: facts.connected, href: "#/repository", action: "Validate and Connect" },
     { title: "Retrieve existing alerts", done: Boolean(overview && overview.retrieval), href: "#/retrieve", action: "Retrieve existing alerts" },
     { title: "Review alerts", done: reviewDone, href: "#/vulnerabilities", action: "Review alerts" },
     { title: "Review AI recommendation", done: resultDone, href: "#/workspace", action: "Open Fixes" },
@@ -798,11 +868,12 @@ function gettingStarted(facts, overview, alerts, runs, pulls) {
   if (!next) return h("p", { class: "muted" }, "Getting started is complete. A draft pull request, if present, is not merged.");
   return h("section", { class: "panel" },
     h("h2", { style: "margin-top:0" }, "Getting started"),
-    h("p", { class: "muted" }, "Each step is marked complete only from saved application data."),
+    h("p", { class: "muted" }, "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect. Each step is marked complete only from saved application data."),
     h("ol", { class: "steps-guide" }, steps.map((step, i) => h("li", { class: step.done ? "done" : "" },
       h("span", { class: "dot" }, step.done ? "✓" : String(i + 1)),
       h("div", {}, h("strong", {}, step.title), h("div", { class: "muted" }, step.done ? "Complete" : "Not complete"))))),
-    facts.readOnly ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,
+    facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
+    facts.readOnly && !facts.branchConflict ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,
     h("p", {}, h("a", { class: "primary", href: next.href }, next.action)));
 }
 
@@ -810,8 +881,25 @@ async function overview() {
   paint(pageHead("Overview", "SecureFix retrieves existing GitHub CodeQL results. It does not start a scan."), skeleton(4));
   config = await api("/api/config");
   const sources = await api("/api/sources");
-  const data = await api(viewedPath("/api/overview"));
   const facts = repoFacts(config, sources);
+  if (!(viewCatalog.repositories || []).length) {
+    showRepo(facts);
+    mount(
+      pageHead("Overview", "See the current repository, existing findings, and the next safe action."),
+      gettingStarted(facts, null, null, null, null),
+      emptyState("No saved repositories", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect.",
+        h("a", { class: "primary", href: "#/repository" }, "Add Repository")));
+    return;
+  }
+  if (!viewedId) {
+    showRepo(facts);
+    mount(
+      pageHead("Overview", "See the current repository, existing findings, and the next safe action."),
+      emptyState("Select a repository", "Choose a saved repository to view its saved details. Viewing does not connect a repository or start retrieval.",
+        h("a", { class: "primary", href: "#/repository" }, "Open repository")));
+    return;
+  }
+  const data = await api(viewedPath("/api/overview"));
   const latest = await latestRetrieval();
   let alerts = null, runs = null, pulls = null, alertError = null, runError = null, pullError = null;
   try { alerts = await api(viewedPath("/api/alerts")); } catch (e) { alertError = e; }
@@ -831,10 +919,11 @@ async function overview() {
     h("section", { class: "stack" },
       h("div", { class: "facts" },
         fact("Configured repository", facts.configuredRepo ? `${facts.configuredRepo}${facts.configuredRef ? ` (${branchName(facts.configuredRef)})` : ""}` : "Not available"),
-        fact("Connected repository", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : ""}` : "No repository connected"),
-        fact("Authorization", !facts.connected ? "Not available" : facts.authorized ? "Authorized for AI Fix" : "Read-only"),
-        fact("Viewed repository", viewing ? `${viewing.repo}${viewing.branch ? ` (${branchName(viewing.branch)})` : " (branch unavailable)"}` : "Select a repository"),
+        fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
+        fact("Authorization", authLabel(facts)),
+        fact("Viewing", viewingLabel()),
         fact("Latest retrieval", data.availability === "branch_unavailable" ? "Branch information unavailable" : retrieval ? known(RETRIEVAL, retrieval.status, retrieval.label || "Unknown") : "Not retrieved")),
+      facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
       gettingStarted(facts, { retrieval }, alerts, runs, pulls)),
     h("h2", {}, "Security metrics"),
     h("div", { class: "cards" },
@@ -850,29 +939,30 @@ async function overview() {
       : emptyState(data.availability === "branch_unavailable" ? "Branch information unavailable" : "No retrieval yet",
         data.availability === "branch_unavailable" ? "This saved repository has no known branch, so branch-specific counts stay unavailable." : "Retrieve existing alerts to see severity counts.",
         data.availability === "branch_unavailable" ? h("a", { class: "primary", href: "#/repository" }, "Open repository") : h("a", { class: "primary", href: "#/retrieve" }, "Retrieve existing alerts")),
-    alertError ? errorBox(alertError) : openCount == null ? null : h("p", { class: "muted" }, `${openCount} current alerts are not marked Draft PR created.`),
+    savedDataState(alertError) || (openCount == null ? null : h("p", { class: "muted" }, `${openCount} current alerts are not marked Draft PR created.`)),
     h("h2", {}, "Recent activity"),
     h("div", { class: "cards" },
       h("div", { class: "panel" }, h("h3", {}, "Latest retrieval"),
-        retrieval ? [h("p", {}, `${retrieval.label || known(RETRIEVAL, retrieval.status)}. Alerts: ${retrieval.alert_count ?? "Unknown"}.`),
+        data.availability === "branch_unavailable" ? h("p", { class: "muted" }, "Branch information unavailable. Saved retrieval cannot be shown.")
+          : retrieval ? [h("p", {}, `${retrieval.label || known(RETRIEVAL, retrieval.status)}. Alerts: ${retrieval.alert_count ?? "Unknown"}.`),
           h("p", {}, `History save: ${retrieval.persistence === "complete" ? "Complete" : retrieval.persistence === "incomplete" ? "Incomplete" : "Unknown"}.`),
           persistenceNote(retrieval)] : h("p", { class: "muted" }, "No retrieval session yet for this repository.")),
       h("div", { class: "panel" }, h("h3", {}, "Saved runs"),
-        runError ? errorBox(runError) : runs && runs.length ? h("ul", { class: "runs" }, runs.slice(0, 5).map(r => h("li", {},
+        savedDataState(runError) || (runs && runs.length ? h("ul", { class: "runs" }, runs.slice(0, 5).map(r => h("li", {},
           h("a", { href: `#/run/${r.run_id}` }, r.saved_at ? new Date(r.saved_at * 1000).toLocaleString() : r.run_id),
-          h("span", { class: "muted" }, r.repo || "Repository unknown")))) : h("p", { class: "muted" }, "No saved runs yet.")),
+          h("span", { class: "muted" }, r.repo || "Repository unknown")))) : h("p", { class: "muted" }, "No saved runs yet."))),
       h("div", { class: "panel" }, h("h3", {}, "Pull requests"),
-        pullError ? errorBox(pullError) : pulls && pulls.length ? h("ul", { class: "runs" }, pulls.slice(0, 5).map(row => h("li", {},
+        savedDataState(pullError) || (pulls && pulls.length ? h("ul", { class: "runs" }, pulls.slice(0, 5).map(row => h("li", {},
           h("a", { href: row.url, target: "_blank", rel: "noopener noreferrer" }, row.url || "Pull request"),
-          h("span", {}, `Alert #${row.alert}. Merged: ${triState(row.merged, "Yes", "No")}.`)))) : h("p", { class: "muted" }, "No saved pull requests."))));
+          h("span", {}, `Alert #${row.alert}. Merged: ${triState(row.merged, "Yes", "No")}.`)))) : h("p", { class: "muted" }, "No saved pull requests.")))));
 }
 
 let addDiscoveryGeneration = 0;
 let connectDiscoveryGeneration = 0;
-function branchControl(prefix) {
+function branchControl(prefix, label) {
   const search = h("input", { id: `${prefix}-branch-search`, type: "search", placeholder: "Search branches",
-    disabled: true, "aria-label": "Search branches" });
-  const select = h("select", { id: `${prefix}-branch`, disabled: true, "aria-label": "Branch" },
+    disabled: true, "aria-label": `Search ${label}` });
+  const select = h("select", { id: `${prefix}-branch`, disabled: true, "aria-label": label },
     h("option", { value: "" }, "Fetch branches first"));
   const state = { branches: [], defaultBranch: "", selected: "" };
   function render() {
@@ -913,7 +1003,7 @@ function validationLabel(row) {
   return row.validation_status === "validated" ? "Validated" : "Validation required";
 }
 async function repository() {
-  paint(pageHead("Repository", "Manage saved GitHub repositories. Checking or adding a repository does not connect it."), skeleton(4));
+  paint(pageHead("Repository", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect. Viewing a repository does not connect it."), skeleton(4));
   config = await api("/api/config");
   let listed;
   try { listed = await api("/api/repositories"); }
@@ -926,41 +1016,53 @@ async function repository() {
   }
   const selectedId = listed.selected_repository_id;
   const connectedRow = (listed.repositories || []).find(row => row.id === selectedId) || null;
-  const facts = {
-    configuredRepo: config.repo || "",
-    configuredRef: config.ref || "",
-    connectedRepo: connectedRow ? connectedRow.repo : "",
-    connectedRef: connectedRow && connectedRow.branch ? connectedRow.branch : "",
-    connected: Boolean(connectedRow),
-    authorized: Boolean(connectedRow && connectedRow.authorized),
-    readOnly: Boolean(connectedRow && connectedRow.read_only),
-  };
+  const facts = repoFacts(config, {
+    remediation_repo: config.repo || "",
+    remediation_ref: config.ref || "",
+    connected_repo: connectedRow ? connectedRow.repo : "",
+    connected_ref: connectedRow && connectedRow.branch ? connectedRow.branch : "",
+    connected_fixing_ref: connectedRow && connectedRow.fixing_branch ? connectedRow.fixing_branch : "",
+  });
   showRepo(facts);
   const addUrl = h("input", { id: "repo-url", type: "url", required: true, placeholder: "https://github.com/owner/repo" });
-  const addBranches = branchControl("add");
+  const addCheck = branchControl("add-check", "Checking branch");
+  const addFix = branchControl("add-fix", "Fixing Branch");
   const addStatus = h("div");
   const fetchAdd = h("button", { class: "plain", type: "button" }, "Fetch Branches");
-  const addButton = h("button", { class: "plain", type: "button", disabled: true }, "Add Repository");
-  const connectBranches = branchControl("connect");
-  const connectStatus = h("div");
-  const connectButton = h("button", { class: "primary", type: "button", disabled: true }, "Validate and Connect");
-  const updateButton = h("button", { class: "plain", type: "button", disabled: true }, "Update branch");
+  const addButton = h("button", { class: "primary", type: "button", disabled: true }, "Add Repository");
+  const editCheck = branchControl("edit-check", "Checking branch");
+  const editFix = branchControl("edit-fix", "Fixing Branch");
+  const editStatus = h("div");
+  const saveEdit = h("button", { class: "primary", type: "button", disabled: true }, "Save branches");
   const listBox = h("div", { class: "repo-list" });
   const actionBox = h("div");
-  let checkedId = null;
+  const addPanel = h("section", { class: "panel", id: "add-repository" },
+    h("h2", { style: "margin-top:0" }, "Add Repository"),
+    h("p", { class: "muted" }, "Fetch branches from GitHub, choose a checking branch and a Fixing Branch, then save. Adding a repository does not connect it."),
+    h("form", { class: "tools", onsubmit: e => { e.preventDefault(); fetchAdd.click(); } },
+      h("label", { class: "field", for: "repo-url" }, h("span", {}, "GitHub repository URL ", h("span", { class: "req" }, "required")), addUrl),
+      fetchAdd),
+    h("div", { class: "branch-box" },
+      h("label", { class: "field", for: "add-check-branch-search" }, h("span", {}, "Search checking branches"), addCheck.search),
+      h("label", { class: "field", for: "add-check-branch" }, h("span", {}, "Checking branch"), addCheck.select),
+      h("label", { class: "field", for: "add-fix-branch-search" }, h("span", {}, "Search Fixing Branches"), addFix.search),
+      h("label", { class: "field", for: "add-fix-branch" }, h("span", {}, "Fixing Branch"), addFix.select)),
+    h("div", { class: "repo-actions" }, addButton),
+    addStatus);
   function syncAdd() {
-    addButton.disabled = !(addBranches.state.selected);
+    addButton.disabled = !(addCheck.state.selected && addFix.state.selected && addCheck.state.selected !== addFix.state.selected);
   }
-  function syncConnect() {
-    const ready = Boolean(checkedId && connectBranches.state.selected);
-    connectButton.disabled = !ready;
-    updateButton.disabled = !ready;
+  function syncEdit() {
+    saveEdit.disabled = !(editCheck.state.selected && editFix.state.selected && editCheck.state.selected !== editFix.state.selected);
   }
-  addBranches.select.addEventListener("change", syncAdd);
-  connectBranches.select.addEventListener("change", syncConnect);
+  addCheck.select.addEventListener("change", syncAdd);
+  addFix.select.addEventListener("change", syncAdd);
+  editCheck.select.addEventListener("change", syncEdit);
+  editFix.select.addEventListener("change", syncEdit);
   function clearAddDiscovery() {
     addDiscoveryGeneration += 1;
-    addBranches.clear();
+    addCheck.clear();
+    addFix.clear();
     addStatus.replaceChildren();
     syncAdd();
   }
@@ -969,12 +1071,14 @@ async function repository() {
     if (!addUrl.value.trim()) { addStatus.replaceChildren(errorBox("Enter a GitHub repository URL.")); return; }
     const token = ++addDiscoveryGeneration;
     fetchAdd.disabled = true;
-    addBranches.clear();
+    addCheck.clear();
+    addFix.clear();
     addStatus.replaceChildren(h("p", { class: "muted" }, "Fetching branches from GitHub…"));
     try {
       const data = await api("/api/repositories/branches", { url: addUrl.value });
       if (token !== addDiscoveryGeneration) return;
-      addBranches.load(data);
+      addCheck.load(data);
+      addFix.load(data);
       addStatus.replaceChildren(h("p", { class: "muted" },
         `${data.branch_count} branch${data.branch_count === 1 ? "" : "es"} found. Default branch: ${data.default_branch || "unavailable"}.`));
     } catch (e) {
@@ -985,92 +1089,136 @@ async function repository() {
     syncAdd();
   };
   addButton.onclick = async () => {
-    if (!addUrl.value.trim() || !addBranches.state.selected) { addStatus.replaceChildren(errorBox("Fetch branches and select a branch first.")); return; }
+    if (!addUrl.value.trim() || !addCheck.state.selected || !addFix.state.selected) { addStatus.replaceChildren(errorBox("Fetch branches and select a checking branch and a Fixing Branch first.")); return; }
     addButton.disabled = true;
     try {
-      await api("/api/repositories", { url: addUrl.value, branch: addBranches.state.selected });
+      await api("/api/repositories", { url: addUrl.value, branch: addCheck.state.selected, fixing_branch: addFix.state.selected });
       toast("Repository saved. It is not connected.");
+      await loadViewCatalog().catch(() => null);
       await repository();
     } catch (e) { addStatus.replaceChildren(errorBox(e)); syncAdd(); }
   };
-  async function loadCheckedBranches(repositoryId) {
-    const token = ++connectDiscoveryGeneration;
-    connectBranches.clear();
-    connectStatus.replaceChildren(h("p", { class: "muted" }, "Fetching branches for the checked repository…"));
-    syncConnect();
+  async function connectRow(row, button, statusEl) {
+    if (!row.branch) {
+      statusEl.replaceChildren(errorBox("Save a checking branch before connecting this repository."));
+      return;
+    }
+    if (!row.fixing_branch) {
+      statusEl.replaceChildren(errorBox("Save a Fixing Branch before connecting this repository."));
+      return;
+    }
+    button.disabled = true;
+    statusEl.replaceChildren(h("p", { class: "muted" }, "Validating and connecting…"));
     try {
-      const data = await api(`/api/repositories/${repositoryId}/branches`);
-      if (token !== connectDiscoveryGeneration || checkedId !== repositoryId) return;
-      connectBranches.load(data);
-      connectStatus.replaceChildren(h("p", { class: "muted" },
+      const result = await api(`/api/repositories/${row.id}/validate-connect`, { branch: row.branch });
+      toast(result.read_only ? "Repository connected as read-only." : "Authorized repository connected.", result.read_only ? "" : "success");
+      await loadViewCatalog().catch(() => null);
+      await repository();
+    } catch (e) {
+      statusEl.replaceChildren(errorBox(e));
+      button.disabled = false;
+    }
+  }
+  async function openEdit(row, opener) {
+    const token = ++connectDiscoveryGeneration;
+    editCheck.clear();
+    editFix.clear();
+    editStatus.replaceChildren(h("p", { class: "muted" }, "Fetching branches from GitHub…"));
+    saveEdit.disabled = true;
+    const cancel = h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel");
+    const box = h("div", { class: "confirm", "aria-labelledby": "edit-title" },
+      h("h2", { id: "edit-title", style: "margin-top:0" }, "Edit branches"),
+      h("p", { class: "muted" }, "Connect uses the saved checking branch. AI Fix writes to the saved Fixing Branch. Edit is the only action that changes them."),
+      h("p", {}, row.repo),
+      h("div", { class: "branch-box" },
+        h("label", { class: "field" }, h("span", {}, "Search checking branches"), editCheck.search),
+        h("label", { class: "field" }, h("span", {}, "Checking branch"), editCheck.select),
+        h("label", { class: "field" }, h("span", {}, "Search Fixing Branches"), editFix.search),
+        h("label", { class: "field" }, h("span", {}, "Fixing Branch"), editFix.select)),
+      h("div", { class: "repo-actions" }, saveEdit, cancel),
+      editStatus);
+    showDialog(actionBox, box, opener, editCheck.search);
+    try {
+      const data = await api(`/api/repositories/${row.id}/branches`);
+      if (token !== connectDiscoveryGeneration) return;
+      editCheck.load(data);
+      editFix.load(data);
+      const current = branchName(row.branch);
+      if (current && data.branches.includes(current)) {
+        editCheck.state.selected = current;
+        editCheck.select.value = current;
+      }
+      const currentFix = branchName(row.fixing_branch);
+      if (currentFix && data.branches.includes(currentFix)) {
+        editFix.state.selected = currentFix;
+        editFix.select.value = currentFix;
+      }
+      editStatus.replaceChildren(h("p", { class: "muted" },
         `${data.branch_count} branch${data.branch_count === 1 ? "" : "es"} found. Default branch: ${data.default_branch || "unavailable"}.`));
     } catch (e) {
-      if (token !== connectDiscoveryGeneration || checkedId !== repositoryId) return;
-      connectStatus.replaceChildren(errorBox(e));
+      if (token !== connectDiscoveryGeneration) return;
+      editStatus.replaceChildren(errorBox(e));
     }
-    syncConnect();
+    syncEdit();
+    saveEdit.onclick = async () => {
+      if (!editCheck.state.selected || !editFix.state.selected) return;
+      saveEdit.disabled = true;
+      try {
+        const result = await api(`/api/repositories/${row.id}`, { branch: editCheck.state.selected, fixing_branch: editFix.state.selected }, "PUT");
+        toast(result.authorized ? "Branches updated. AI Fix remains authorized for this repository and checking branch." : "Branches updated. This repository is read-only.");
+        lastDialog = null;
+        await loadViewCatalog().catch(() => null);
+        await repository();
+      } catch (e) {
+        editStatus.replaceChildren(errorBox(e));
+        syncEdit();
+      }
+    };
   }
   function renderList() {
     const rows = listed.repositories || [];
     if (!rows.length) {
-      listBox.replaceChildren(emptyState("No saved repositories", "Add a GitHub repository to see it here. Adding a repository does not connect it."));
+      listBox.replaceChildren(emptyState("No saved repositories", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect. Adding a repository does not connect it."));
       return;
     }
     listBox.replaceChildren(...rows.map(row => {
-      const box = h("input", { type: "checkbox", "aria-label": `Select ${row.repo}` });
-      box.checked = checkedId === row.id;
-      box.addEventListener("change", () => {
-        if (!box.checked) {
-          checkedId = null;
-          connectDiscoveryGeneration += 1;
-          connectBranches.clear();
-          connectStatus.replaceChildren();
-          actionBox.replaceChildren();
-          renderList();
-          syncConnect();
-          return;
-        }
-        checkedId = row.id;
-        connectDiscoveryGeneration += 1;
-        connectBranches.clear();
-        renderList();
-        actionBox.replaceChildren(
-          h("section", { class: "panel" },
-            h("h2", { style: "margin-top:0" }, "Validate and Connect"),
-            h("p", { class: "muted" }, "Selecting a repository does not connect it. Use Validate and Connect to change the connected repository."),
-            h("div", { class: "branch-box" },
-              h("label", { class: "field" }, h("span", {}, "Search branches"), connectBranches.search),
-              h("label", { class: "field" }, h("span", {}, "Branch"), connectBranches.select)),
-            h("div", { class: "repo-actions" }, connectButton, updateButton),
-            connectStatus));
-        loadCheckedBranches(row.id);
-      });
       const connected = selectedId === row.id;
-      return h("article", { class: `repo-card${checkedId === row.id ? " checked" : ""}` },
-        h("div", { class: "repo-card-head" }, box,
+      const viewing = viewedId === row.id;
+      const statusEl = h("div");
+      const connectButton = h("button", { class: "primary", type: "button", "aria-label": `Connect ${row.repo}` }, "Validate and Connect");
+      connectButton.disabled = !(row.branch && row.fixing_branch);
+      connectButton.onclick = () => connectRow(row, connectButton, statusEl);
+      const viewButton = h("button", { class: "plain", type: "button", "aria-label": `View ${row.repo}`, onclick: () => viewRepository(row.id) }, "View");
+      const editButton = h("button", { class: "plain", type: "button", "aria-label": `Edit ${row.repo}` }, "Edit");
+      editButton.onclick = () => openEdit(row, editButton);
+      const deleteButton = h("button", { class: "plain", type: "button", "aria-label": `Delete ${row.repo}`, onclick: () => confirmDelete(row, deleteButton) }, "Delete");
+      return h("article", { class: `repo-card${connected ? " checked" : ""}` },
+        h("div", { class: "repo-card-head" },
           h("div", {},
             h("div", { class: "repo-title" }, row.repo),
-            h("div", { class: "muted" }, row.url || ""))),
+            h("div", { class: "muted" }, row.url || ""),
+            h("div", { class: "muted" }, [connected ? "Connected" : null, viewing ? "Viewing" : null].filter(Boolean).join(" · ") || "Not connected"))),
         h("div", { class: "repo-meta" },
           fact("Visibility", visibilityLabel(row.visibility)),
-          fact("Saved branch", row.branch ? branchName(row.branch) : "Unavailable"),
+          fact("Checking branch", row.branch ? branchName(row.branch) : "Unavailable"),
+          fact("Fixing Branch", row.fixing_branch ? branchName(row.fixing_branch) : "Unavailable"),
           fact("Default branch", row.default_branch || "Unavailable"),
           fact("Validation", validationLabel(row)),
           fact("Connection", connected ? "Connected" : "Not connected"),
           fact("AI Fix", row.authorized ? "AI Fix authorized" : "Read-only"),
           fact("Last validation", row.validated_at || "Unavailable")),
-        h("div", { class: "repo-actions" },
-          h("button", { class: "plain", type: "button", onclick: () => confirmDelete(row) }, "Delete")));
+        h("div", { class: "repo-actions" }, viewButton, connectButton, editButton, deleteButton),
+        statusEl);
     }));
   }
-  function confirmDelete(row) {
-    const box = h("div", { class: "confirm", role: "dialog", "aria-labelledby": "delete-title" },
+  function confirmDelete(row, opener) {
+    const box = h("div", { class: "confirm", "aria-labelledby": "delete-title" },
       h("h2", { id: "delete-title", style: "margin-top:0" }, "Delete saved repository"),
       h("p", {}, "This deletes SecureFix's saved local data for this repository."),
       h("p", {}, "GitHub alerts, branches, and pull requests will not be deleted."),
       h("p", { class: "muted" }, row.repo));
     const yes = h("button", { class: "primary", type: "button" }, "Delete repository");
-    const no = h("button", { class: "plain", type: "button", onclick: () => actionBox.replaceChildren() }, "Cancel");
+    const no = h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel");
     yes.onclick = async () => {
       yes.disabled = true;
       try {
@@ -1084,6 +1232,7 @@ async function repository() {
         } else {
           toast("Repository deleted.");
         }
+        lastDialog = null;
         await loadViewCatalog().catch(() => null);
         await repository();
         showRepo(repoFacts(config, null));
@@ -1091,66 +1240,37 @@ async function repository() {
         if (e.data && e.data.cleanup === "incomplete") {
           actionBox.replaceChildren(errorBox(e.data.detail || "The repository was removed from MySQL, but local file cleanup is incomplete."));
           toast("Local file cleanup is incomplete.", "error");
+          lastDialog = null;
           return;
         }
         actionBox.replaceChildren(errorBox(e));
+        lastDialog = null;
         yes.disabled = false;
       }
     };
     box.append(yes, " ", no);
-    actionBox.replaceChildren(box);
-    yes.focus();
+    showDialog(actionBox, box, opener, yes);
   }
-  connectButton.onclick = async () => {
-    if (!checkedId || !connectBranches.state.selected) return;
-    connectButton.disabled = true;
-    connectStatus.replaceChildren(h("p", { class: "muted" }, "Validating and connecting…"));
-    try {
-      const result = await api(`/api/repositories/${checkedId}/validate-connect`, { branch: connectBranches.state.selected });
-      toast(result.read_only ? "Repository connected as read-only." : "Authorized repository connected.", result.read_only ? "" : "success");
-      await repository();
-    } catch (e) {
-      connectStatus.replaceChildren(errorBox(e));
-      syncConnect();
-    }
-  };
-  updateButton.onclick = async () => {
-    if (!checkedId || !connectBranches.state.selected) return;
-    updateButton.disabled = true;
-    try {
-      const result = await api(`/api/repositories/${checkedId}`, { branch: connectBranches.state.selected }, "PUT");
-      toast(result.authorized ? "Branch updated. AI Fix remains authorized for this repository and branch." : "Branch updated. This repository is read-only.");
-      await repository();
-    } catch (e) {
-      connectStatus.replaceChildren(errorBox(e));
-      syncConnect();
-    }
-  };
   renderList();
   mount(
-    pageHead("Repository", "Manage saved GitHub repositories. Checking, adding, or fetching branches does not connect a repository."),
+    pageHead("Repository", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect. Viewing a repository does not connect it.",
+      h("button", { class: "primary", type: "button", onclick: () => addUrl.focus() }, "Add Repository")),
+    addPanel,
     h("div", { class: "facts" },
       fact("Configured repository", facts.configuredRepo ? `${facts.configuredRepo}${facts.configuredRef ? ` (${branchName(facts.configuredRef)})` : ""}` : "Not available"),
-      fact("Connected repository", facts.connected ? facts.connectedRepo : "No repository connected"),
-      fact("Connected branch", facts.connected ? (branchName(facts.connectedRef) || "Unavailable") : "Not available"),
-      fact("Authorization", !facts.connected ? "Not available" : facts.authorized ? "AI Fix authorized" : "Read-only")),
-    facts.readOnly ? h("div", { class: "notice" }, "The connected repository is read-only. AI Fix is not authorized for this repository or branch.") : null,
-    !facts.connected ? emptyState("No repository connected", "Check a saved repository, choose a branch, then use Validate and Connect.") : null,
+      fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
+      fact("Viewing", viewingLabel()),
+      fact("Checking branch", facts.connected ? (branchName(facts.connectedRef) || "Unavailable") : "Not available"),
+      fact("Fixing Branch", facts.connected ? (branchName(facts.connectedFixingRef) || "Unavailable") : "Not available"),
+      fact("Authorization", authLabel(facts))),
+    facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
+    facts.readOnly && !facts.branchConflict ? h("div", { class: "notice" }, "The connected repository is read-only. AI Fix is not authorized for this repository or branch.") : null,
+    !(listed.repositories || []).length ? emptyState("No repository saved", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect.") : null,
+    !facts.connected && (listed.repositories || []).length ? emptyState("No repository connected", "Select a saved repository, then use Validate and Connect. Selecting a repository does not connect it. Use Validate and Connect to change the connected repository.") : null,
     h("p", { class: "muted" }, "Selecting a repository does not connect it. Use Validate and Connect to change the connected repository."),
     h("h2", {}, "Saved repositories"),
     listBox,
-    actionBox,
-    h("section", { class: "panel" },
-      h("h2", { style: "margin-top:0" }, "Add Repository"),
-      h("p", { class: "muted" }, "Fetch branches from GitHub, choose one, then save. Adding a repository does not connect it."),
-      h("form", { class: "tools", onsubmit: e => { e.preventDefault(); fetchAdd.click(); } },
-        h("label", { class: "field", for: "repo-url" }, h("span", {}, "GitHub repository URL ", h("span", { class: "req" }, "required")), addUrl),
-        fetchAdd),
-      h("div", { class: "branch-box" },
-        h("label", { class: "field", for: "add-branch-search" }, h("span", {}, "Search branches"), addBranches.search),
-        h("label", { class: "field", for: "add-branch" }, h("span", {}, "Branch"), addBranches.select)),
-      h("div", { class: "repo-actions" }, addButton),
-      addStatus));
+    actionBox);
 }
 
 function when(value) {
@@ -1187,12 +1307,15 @@ async function retrieve() {
   const sources = await api("/api/sources");
   const facts = repoFacts(config, sources);
   showRepo(facts);
+  const viewing = viewedRepo();
+  const viewingOther = Boolean(viewedId && viewedId !== viewCatalog.selected_repository_id);
   let latest = null, latestError = null;
-  try { latest = await latestRetrieval(true); }
+  try { latest = await latestRetrieval(!viewingOther); }
   catch (e) { latestError = e; }
-  const match = latest && facts.connectedRepo && latest.repo === facts.connectedRepo ? latest : null;
-  const viewingOther = Boolean(viewedId && viewCatalog.selected_repository_id && viewedId !== viewCatalog.selected_repository_id);
-  const statusBox = h("div", {}, match ? retrievalSummary(match) : h("p", { class: "muted" }, facts.connected ? "No retrieval yet for this repository." : "Connect a repository before retrieving existing alerts."));
+  const expectedRepo = viewingOther ? (viewing && viewing.repo) : facts.connectedRepo;
+  const match = latest && expectedRepo && latest.repo === expectedRepo ? latest : null;
+  const branchMissing = Boolean(viewing && !viewing.branch);
+  const statusBox = h("div", {}, latestError ? savedDataState(latestError) : branchMissing ? h("p", { class: "muted" }, "Branch information unavailable. Saved retrieval cannot be shown.") : match ? retrievalSummary(match) : h("p", { class: "muted" }, viewingOther ? "No saved retrieval yet for the viewed repository and branch." : facts.connected ? "No retrieval yet for this repository." : "Connect a repository before retrieving existing alerts."));
   const button = h("button", { class: "primary", type: "button" }, "Retrieve existing results");
   button.disabled = !facts.connected || viewingOther;
   button.onclick = async () => {
@@ -1211,9 +1334,12 @@ async function retrieve() {
     viewingOther ? h("div", { class: "notice" }, "Live retrieval operates on the connected repository. Viewing another repository does not change the retrieval target.") : null,
     facts.readOnly ? h("div", { class: "notice" }, "This repository is connected and read-only. Retrieval is allowed. AI Fix is not authorized for this repository or branch.") : null,
     h("div", { class: "facts" },
-      fact("Connected repository", facts.connected ? facts.connectedRepo : "No repository connected"),
-      fact("Branch", facts.connected ? (branchName(facts.connectedRef) || "Not available") : "Not available"),
-      fact("Authorization", !facts.connected ? "Not available" : facts.authorized ? "Authorized for AI Fix" : "Read-only")),
+      fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
+      fact("Viewing", viewingLabel()),
+      fact("Checking branch", facts.connected ? (branchName(facts.connectedRef) || "Unavailable") : "Not available"),
+      fact("Fixing Branch", facts.connected ? (branchName(facts.connectedFixingRef) || "Unavailable") : "Not available"),
+      fact("Authorization", authLabel(facts))),
+    facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
     latestError ? errorBox(latestError) : null,
     !facts.connected ? emptyState("No repository connected", "Connect a public GitHub repository, then retrieve the alerts GitHub already has.",
       h("a", { class: "primary", href: "#/repository" }, "Connect repository")) : null,
@@ -1428,15 +1554,20 @@ async function workspace() {
   config = await api("/api/config");
   const sources = await api("/api/sources");
   const facts = repoFacts(config, sources);
-  const viewingOther = Boolean(viewedId && viewCatalog.selected_repository_id && viewedId !== viewCatalog.selected_repository_id);
+  const viewingOther = Boolean(viewedId && viewedId !== viewCatalog.selected_repository_id);
   const selected = JSON.parse(sessionStorage.getItem("securefix-selected") || "[]");
   const err = h("div");
   const findings = h("div", {}, selected.length ? skeleton(2) : emptyState("No alerts selected", "Select alerts first. Selecting them does not start a fix.",
     h("a", { class: "primary", href: "#/vulnerabilities" }, "Review alerts")));
   mount(
     pageHead("Fixes", "Review each finding before starting an AI fix. Selecting alerts does not start a fix."),
+    h("div", { class: "facts" },
+      fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
+      fact("Viewing", viewingLabel()),
+      fact("Authorization", authLabel(facts))),
     viewingOther ? h("div", { class: "notice" }, "AI Fix operates on the connected authorized repository. Viewing another repository does not change that authorization.") : null,
-    facts.readOnly ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,
+    facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
+    facts.readOnly && !facts.branchConflict ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,
     findings, err);
   if (!selected.length) return;
   let alerts = [];
@@ -1448,22 +1579,24 @@ async function workspace() {
     let investigation = null, investigationError = "", saved = null;
     try { investigation = await api(viewedPath(`/api/alerts/${number}/investigation`)); }
     catch (e) { investigationError = e.message || "Investigation unavailable"; }
+    let savedError = null;
     if (alert && alert.run_id) {
       try { saved = await api(viewedPath(`/api/runs/${alert.run_id}/alerts/${number}`)); }
-      catch (e) { saved = null; }
+      catch (e) { savedError = e; }
     }
     if (!alert && !investigation) {
       blocks.push(h("div", { class: "notice" }, `Alert #${number} is not in the current alert list.`));
       continue;
     }
+    if (savedError) blocks.push(errorBox(savedError));
     blocks.push(findingReview(number, alert, investigation, investigationError, saved));
   }
-  const repo = config.repo, ref = config.ref;
+  const repo = facts.connectedRepo, ref = facts.connectedRef;
   const start = h("button", { class: "primary", type: "button" }, "Start AI Fix");
   start.disabled = facts.readOnly || !blocks.length;
   start.onclick = () => {
-    if ((config.connected_repo || repo) !== repo || (config.connected_ref || ref) !== ref) {
-      err.replaceChildren(errorBox("This repository is read-only. Remediation is authorized only for the configured repository and branch."));
+    if (!facts.authorized || !repo || !ref) {
+      err.replaceChildren(errorBox(authLabel(facts)));
       return;
     }
     const confirmBtn = h("button", { class: "primary", type: "button" }, "Confirm and start fix");
@@ -1473,11 +1606,12 @@ async function workspace() {
         const confirmed = await api("/api/runs/confirm", { repo, ref, alerts: selected });
         const r = await api("/api/runs", { alerts: selected, repo, ref, confirmation_id: confirmed.confirmation_id });
         location.hash = `#/run/${r.run_id}`;
-      } catch (e) { err.replaceChildren(errorBox(e)); confirmBtn.disabled = false; }
+      } catch (e) { err.replaceChildren(errorBox(e)); lastDialog = null; confirmBtn.disabled = false; }
     };
-    err.replaceChildren(h("div", { class: "confirm", role: "dialog", "aria-labelledby": "confirm-title" },
+    const box = h("div", { class: "confirm", "aria-labelledby": "confirm-title" },
       h("h2", { id: "confirm-title", style: "margin-top:0" }, "Confirm AI Fix"),
-      h("p", {}, `Confirm remediation for ${repo} on ${ref}.`),
+      h("p", {}, `Confirm remediation for ${repo} on ${branchName(ref) || ref}.`),
+      h("p", { class: "muted" }, `Connected repository: ${repo}. Checking branch: ${branchName(ref) || "Unavailable"}. Fixing Branch: ${branchName(facts.connectedFixingRef) || "Unavailable"}.`),
       h("ul", {}, selected.map(number => {
         const alert = alerts.find(item => item.number === number);
         const loc = (alert && alert.location) || {};
@@ -1485,8 +1619,8 @@ async function workspace() {
           loc.path ? h("div", { class: "muted" }, `${loc.path}:${loc.start_line ?? "?"}`) : null);
       })),
       h("p", { class: "muted" }, "This starts analysis and validation. It does not write a merged fix or merge a pull request."),
-      confirmBtn, " ", h("button", { class: "plain", type: "button", onclick: () => err.replaceChildren() }, "Cancel")));
-    confirmBtn.focus();
+      confirmBtn, " ", h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel"));
+    showDialog(err, box, start, confirmBtn);
   };
   findings.replaceChildren(
     h("p", { class: "muted" }, "Check each finding below, then start AI Fix if you want a proposed change."),
@@ -1495,7 +1629,7 @@ async function workspace() {
 }
 
 async function languages() {
-  paint(pageHead("Languages"), skeleton(3));
+  paint(pageHead("Languages", "Validation support for the viewed repository."), skeleton(3));
   const adapters = await api("/api/adapters");
   let detected = null, detectError = "";
   try { detected = await api(viewedPath("/api/languages")); } catch (e) { detectError = e.status === 404 ? "Language data unavailable." : e.message; }
@@ -1511,7 +1645,7 @@ async function languages() {
 }
 
 async function pulls() {
-  paint(pageHead("Pull requests"), skeleton(2));
+  paint(pageHead("Pull requests", "Saved draft pull requests for the viewed repository. SecureFix never merges."), skeleton(2));
   try {
     const rows = await api(viewedPath("/api/pulls"));
     paint(pageHead("Pull requests", "AI accepted, human approved, and merged are different states. SecureFix never merges."),
@@ -1531,7 +1665,7 @@ async function pulls() {
 }
 
 async function intelligence() {
-  paint(pageHead("Security intelligence"), skeleton(2));
+  paint(pageHead("Security intelligence", "Saved findings and results for the viewed repository."), skeleton(2));
   try {
     const data = await api(viewedPath("/api/intelligence"));
     paint(pageHead("Security intelligence", data.note),
@@ -1544,7 +1678,7 @@ async function intelligence() {
 }
 
 async function compare() {
-  paint(pageHead("Retrieval comparison"), skeleton(3));
+  paint(pageHead("Retrieval comparison", "Compares saved retrieval sessions for the viewed repository."), skeleton(3));
   try {
     const data = await api(viewedPath("/api/compare"));
     const block = (title, rows) => h("div", { class: "panel" }, h("h2", {}, `${title}: ${(rows || []).length}`),
@@ -1556,7 +1690,7 @@ async function compare() {
 }
 
 async function audit() {
-  paint(pageHead("Audit history"), skeleton(2));
+  paint(pageHead("Audit history", "Local audit records for the viewed repository."), skeleton(2));
   try {
     const data = await api(viewedPath("/api/audit"));
     paint(pageHead("Audit history", data.note),
@@ -1581,6 +1715,7 @@ async function renderRoute(hash) {
   const { page, id, n } = parseHash();
   window.scrollTo(0, 0);
   setMenu(false);
+  lastDialog = null;
   markNav(page);
   try {
     config = await api("/api/config");
@@ -1617,7 +1752,12 @@ document.getElementById("collapse").onclick = () => {
   document.getElementById("collapse").setAttribute("aria-expanded", collapsed ? "false" : "true");
   document.getElementById("collapse").setAttribute("aria-label", collapsed ? "Expand navigation" : "Collapse navigation");
 };
-document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (lastDialog) hideDialog();
+  setMenu(false);
+});
+document.getElementById("view-repo-search").addEventListener("input", renderViewOptions);
 document.getElementById("view-repo").onchange = () => {
   const value = document.getElementById("view-repo").value;
   viewedId = value && /^\d+$/.test(value) ? Number(value) : null;

@@ -8,12 +8,16 @@ from securefix.api import create_app
 H = {"X-SecureFix": "1"}
 
 
-def seed_db(db, repo="o/r", branch="refs/heads/main", selected=True):
+def seed_db(db, repo="o/r", branch="refs/heads/main", selected=True, fixing_branch=None):
     row_id = db["next_id"]
     db["next_id"] += 1
+    if branch and fixing_branch is None:
+        name = branch.removeprefix("refs/heads/")
+        fixing_branch = "refs/heads/main" if name != "main" else "refs/heads/dev"
     db["sources"][row_id] = {
         "id": row_id, "repo": repo, "url": f"https://github.com/{repo}", "visibility": "public",
-        "branch": branch, "default_branch": "main", "validation_status": "validated",
+        "branch": branch, "fixing_branch": None if not branch else fixing_branch,
+        "default_branch": "main", "validation_status": "validated",
         "validated_at": "2026-01-01", "operation_id": f"source:{repo}", "updated_at": "2026-01-01",
     }
     if selected:

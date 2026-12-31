@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS sources (
     url VARCHAR(512) NOT NULL,
     visibility VARCHAR(32) NOT NULL,
     branch VARCHAR(255) NULL,
+    fixing_branch VARCHAR(255) NULL,
     default_branch VARCHAR(255) NULL,
     validation_status VARCHAR(32) NULL,
     validated_at TIMESTAMP NULL,
@@ -78,28 +79,36 @@ VALUES (%s, %s, %s, %s)
 ON DUPLICATE KEY UPDATE url = VALUES(url), visibility = VALUES(visibility), operation_id = VALUES(operation_id);
 
 -- name: list_sources
-SELECT id, repo, url, visibility, branch, default_branch, validation_status, validated_at, updated_at
+SELECT id, repo, url, visibility, branch, fixing_branch, default_branch, validation_status, validated_at, updated_at
 FROM sources
 ORDER BY repo;
 
 -- name: get_source
-SELECT id, repo, url, visibility, branch, default_branch, validation_status, validated_at, updated_at
+SELECT id, repo, url, visibility, branch, fixing_branch, default_branch, validation_status, validated_at, updated_at
 FROM sources
 WHERE id = %s;
 
 -- name: get_source_by_repo
-SELECT id, repo, url, visibility, branch, default_branch, validation_status, validated_at, updated_at
+SELECT id, repo, url, visibility, branch, fixing_branch, default_branch, validation_status, validated_at, updated_at
 FROM sources
 WHERE repo = %s;
 
 -- name: insert_source
-INSERT INTO sources (repo, url, visibility, branch, default_branch, validation_status, validated_at, operation_id)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+INSERT INTO sources (repo, url, visibility, branch, fixing_branch, default_branch, validation_status, validated_at, operation_id)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
 
 -- name: update_source
 UPDATE sources
-SET url = %s, visibility = %s, branch = %s, default_branch = %s, validation_status = %s, validated_at = %s
+SET url = %s, visibility = %s, branch = %s, fixing_branch = %s, default_branch = %s, validation_status = %s, validated_at = %s
 WHERE id = %s;
+
+-- name: mark_source_validated
+UPDATE sources
+SET url = %s, visibility = %s, validation_status = %s, validated_at = %s
+WHERE id = %s;
+
+-- name: add_fixing_branch
+ALTER TABLE sources ADD COLUMN fixing_branch VARCHAR(255) NULL;
 
 -- name: delete_source
 DELETE FROM sources WHERE id = %s;

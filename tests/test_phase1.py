@@ -86,6 +86,14 @@ def test_sql_file_has_unique_operation_keys():
     assert "ON DUPLICATE KEY UPDATE" in queries["upsert_run"]
     assert "CREATE TABLE IF NOT EXISTS app_settings" in text
     assert "list_sources" in queries and "insert_source" in queries and "upsert_setting" in queries
+    assert "fixing_branch VARCHAR(255) NULL" in text
+    assert "fixing_branch" in queries["list_sources"]
+    assert "fixing_branch" in queries["get_source"]
+    assert "fixing_branch" in queries["get_source_by_repo"]
+    assert "fixing_branch" in queries["insert_source"]
+    assert "fixing_branch" in queries["update_source"]
+    assert "fixing_branch" not in queries["mark_source_validated"]
+    assert queries["add_fixing_branch"] == "ALTER TABLE sources ADD COLUMN fixing_branch VARCHAR(255) NULL"
 
 
 class FakeGH:
@@ -130,8 +138,9 @@ def test_sources_retrieval_and_read_only_repo(tmp_path, monkeypatch):
     assert next(item for item in sources["sources"] if item["id"] == "archive")["available"] is False
     bad = client.post("/api/sources/github", json={"url": "https://gitlab.com/o/r", "branch": "main"}, headers=H)
     assert bad.status_code == 400
-    connected = client.post("/api/sources/github",
-                            json={"url": "https://github.com/other/repo", "branch": "main"}, headers=H)
+    connected = client.post("/api/sources/github", json={
+        "url": "https://github.com/other/repo", "branch": "main", "fixing_branch": "dev",
+    }, headers=H)
     assert connected.status_code == 200 and connected.json()["read_only"] is True
     assert connected.json()["persistence"] == "complete"
     assert "ghsecret" not in connected.text

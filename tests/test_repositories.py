@@ -11,7 +11,7 @@ from test_api import H, make_settings, start_run, wait, wire
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "codeql_alert_sqli.json").read_text(encoding="utf-8"))
 SOURCE_COLUMNS = (
-    "id", "repo", "url", "visibility", "branch", "default_branch",
+    "id", "repo", "url", "visibility", "branch", "fixing_branch", "default_branch",
     "validation_status", "validated_at", "updated_at",
 )
 
@@ -70,15 +70,22 @@ class MemoryConn:
             self.db["next_id"] += 1
             self.db["sources"][row_id] = {
                 "id": row_id, "repo": repo, "url": params[1], "visibility": params[2],
-                "branch": params[3], "default_branch": params[4], "validation_status": params[5],
-                "validated_at": params[6], "operation_id": params[7], "updated_at": "2026-01-01",
+                "branch": params[3], "fixing_branch": params[4], "default_branch": params[5],
+                "validation_status": params[6], "validated_at": params[7], "operation_id": params[8],
+                "updated_at": "2026-01-01",
             }
             return
-        if text.startswith("UPDATE sources"):
-            row = self.db["sources"].get(params[6])
+        if text.startswith("UPDATE sources SET url") and "branch" not in text:
+            row = self.db["sources"].get(params[4])
             if row:
-                row.update(url=params[0], visibility=params[1], branch=params[2], default_branch=params[3],
-                           validation_status=params[4], validated_at=params[5])
+                row.update(url=params[0], visibility=params[1],
+                           validation_status=params[2], validated_at=params[3])
+            return
+        if text.startswith("UPDATE sources"):
+            row = self.db["sources"].get(params[7])
+            if row:
+                row.update(url=params[0], visibility=params[1], branch=params[2], fixing_branch=params[3],
+                           default_branch=params[4], validation_status=params[5], validated_at=params[6])
             return
         if text.startswith("DELETE FROM sources"):
             self.db["sources"].pop(params[0], None)
@@ -239,8 +246,16 @@ def app_for(tmp_path, monkeypatch, db=None, gh=None):
     return TestClient(create_app(settings), base_url="http://127.0.0.1"), settings, db, github
 
 
-def add(client, url="https://github.com/o/r", branch="main"):
-    return client.post("/api/repositories", json={"url": url, "branch": branch}, headers=H)
+def default_fixing_branch(branch="main"):
+    name = (branch or "main").removeprefix("refs/heads/")
+    return "dev" if name != "dev" else "main"
+
+
+def add(client, url="https://github.com/o/r", branch="main", fixing_branch=None):
+    fixing_branch = default_fixing_branch(branch) if fixing_branch is None else fixing_branch
+    return client.post("/api/repositories", json={
+        "url": url, "branch": branch, "fixing_branch": fixing_branch,
+    }, headers=H)
 
 
 def test_add_list_get_update_select_and_delete(tmp_path, monkeypatch):
@@ -255,8 +270,10 @@ def test_add_list_get_update_select_and_delete(tmp_path, monkeypatch):
     assert listed["repositories"][0]["id"] == body["id"]
     detail = client.get(f"/api/repositories/{body['id']}").json()
     assert detail["retrieval"] is None and detail["retrieval_status"] == "unavailable"
-    updated = client.put(f"/api/repositories/{body['id']}", json={"branch": "dev"}, headers=H)
+    assert body["fixing_branch"] == "refs/heads/dev"
+    updated = client.put(f"/api/repositories/{body['id']}", json={"branch": "dev", "fixing_branch": "main"}, headers=H)
     assert updated.status_code == 200 and updated.json()["branch"] == "refs/heads/dev"
+    assert updated.json()["fixing_branch"] == "refs/heads/main"
     assert updated.json()["authorized"] is False and updated.json()["read_only"] is True
     selected = client.post(f"/api/repositories/{body['id']}/select", headers=H)
     assert selected.status_code == 200
@@ -289,7 +306,9 @@ def test_put_cannot_change_repository_identity(tmp_path, monkeypatch):
 def test_invalid_url_or_branch_is_rejected_before_save(tmp_path, monkeypatch):
     client, _settings, db, _gh = app_for(tmp_path, monkeypatch)
     bad_url = add(client, "https://gitlab.com/o/r", "main")
-    missing = client.post("/api/repositories", json={"url": "https://github.com/o/r", "branch": "missing"}, headers=H)
+    missing = client.post("/api/repositories", json={
+        "url": "https://github.com/o/r", "branch": "missing", "fixing_branch": "dev",
+    }, headers=H)
     assert bad_url.status_code == 400 and missing.status_code == 400
     assert db["sources"] == {}
 
@@ -342,7 +361,9 @@ def test_mysql_unavailable_does_not_select_target_repo(tmp_path, monkeypatch):
     client = TestClient(create_app(settings), base_url="http://127.0.0.1")
     listed = client.get("/api/repositories")
     sources = client.get("/api/sources")
-    connected = client.post("/api/sources/github", json={"url": "https://github.com/o/r", "branch": "main"}, headers=H)
+    connected = client.post("/api/sources/github", json={
+        "url": "https://github.com/o/r", "branch": "main", "fixing_branch": "dev",
+    }, headers=H)
     cfg = client.get("/api/config").json()
     assert listed.status_code == 503 and sources.status_code == 503 and connected.status_code == 503
     assert "MySQL" in listed.json()["detail"]
@@ -360,8 +381,9 @@ def test_failed_persistence_does_not_claim_saved_or_selected(tmp_path, monkeypat
     monkeypatch.setattr(HistoryStore, "save_repository", boom)
     monkeypatch.setattr(HistoryStore, "connect_repository", boom)
     added = add(client)
-    connected = client.post("/api/sources/github",
-                            json={"url": "https://github.com/o/r", "branch": "main"}, headers=H)
+    connected = client.post("/api/sources/github", json={
+        "url": "https://github.com/o/r", "branch": "main", "fixing_branch": "dev",
+    }, headers=H)
     assert added.status_code == 503 and connected.status_code == 503
     assert client.get("/api/config").json()["connected_repo"] == ""
     assert client.get("/api/config").json()["connected_repo"] == ""
@@ -380,7 +402,7 @@ def test_mutations_are_refused_while_a_run_is_active(tmp_path, monkeypatch):
             return {"visibility": "public", "private": False, "default_branch": "main", "permissions": {"pull": True}}
 
         def list_branches(self, repo):
-            return ["main"]
+            return ["main", "dev"]
 
     monkeypatch.setattr("securefix.cli._github", lambda s: GH())
     enable_memory_mysql(monkeypatch)
@@ -401,8 +423,9 @@ def test_mutations_are_refused_while_a_run_is_active(tmp_path, monkeypatch):
 
 def test_sources_github_saves_and_selects(tmp_path, monkeypatch):
     client, _settings, _db, _gh = app_for(tmp_path, monkeypatch)
-    connected = client.post("/api/sources/github",
-                            json={"url": "https://github.com/other/repo", "branch": "main"}, headers=H)
+    connected = client.post("/api/sources/github", json={
+        "url": "https://github.com/other/repo", "branch": "main", "fixing_branch": "dev",
+    }, headers=H)
     assert connected.status_code == 200
     body = connected.json()
     assert body["read_only"] is True and body["persistence"] == "complete"
@@ -432,6 +455,8 @@ def test_migration_keeps_existing_rows_without_inventing_a_branch(tmp_path):
         "AishwaryaSynradar/securefix_ai", "dSahilP/random-repo-test-code-scan", "octocat/Hello-World"]
     assert all(row["id"] for row in rows)
     assert all(row["branch"] is None for row in rows)
+    assert all(row.get("fixing_branch") is None for row in rows)
+    assert "fixing_branch" in db["alters"]
     assert store.selected_repository() is None
 
 
@@ -439,13 +464,13 @@ def test_null_branch_cannot_be_selected_or_authorized(tmp_path, monkeypatch):
     db = empty_db()
     db["sources"][1] = {
         "id": 1, "repo": "o/r", "url": "https://github.com/o/r", "visibility": "public",
-        "branch": None, "default_branch": None, "validation_status": None, "validated_at": None,
+        "branch": None, "fixing_branch": None, "default_branch": None, "validation_status": None, "validated_at": None,
         "updated_at": "2026-01-01",
     }
     db["next_id"] = 2
     client, _settings, _db, _gh = app_for(tmp_path, monkeypatch, db)
     detail = client.get("/api/repositories/1").json()
-    assert detail["branch"] is None and detail["authorized"] is False
+    assert detail["branch"] is None and detail["fixing_branch"] is None and detail["authorized"] is False
     assert detail["retrieval_status"] == "unavailable"
     refused = client.post("/api/repositories/1/select", headers=H)
     assert refused.status_code == 400
@@ -473,8 +498,9 @@ def test_failed_connect_does_not_change_the_in_memory_connection(tmp_path, monke
         raise RuntimeError("write failed")
 
     monkeypatch.setattr(HistoryStore, "connect_repository", boom)
-    failed = client.post("/api/sources/github",
-                         json={"url": "https://github.com/other/repo", "branch": "main"}, headers=H)
+    failed = client.post("/api/sources/github", json={
+        "url": "https://github.com/other/repo", "branch": "main", "fixing_branch": "dev",
+    }, headers=H)
     assert failed.status_code == 503
     assert client.get("/api/overview").json()["connected_repo"] == "o/r"
 

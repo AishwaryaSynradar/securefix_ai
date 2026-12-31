@@ -173,7 +173,8 @@ def _context_failure(out: Path, repo: str, alert: dict, run_id: str, exc: Except
 # Run the pipeline for each alert, save summary.json and call on_record after each one.
 def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestrator, repo: str,
                # Optional callbacks report progress to the caller.
-               alerts: list[dict], run_id: str, on_start=lambda number: None, on_record=lambda line: None) -> Path:
+               alerts: list[dict], run_id: str, on_start=lambda number: None, on_record=lambda line: None,
+               ref: str = "") -> Path:
     # Context builder.
     builder = ContextBuilder(client, getattr(settings, "context_window", 15),
                              getattr(settings, "context_max_lines", 200))
@@ -233,7 +234,7 @@ def run_alerts(settings: Settings, client: GitHubClient, orchestrator: Orchestra
     # Keep the JSON record even if MySQL history cannot be written.
     try:
         from securefix.store import record_run
-        record_run(settings, run_id, repo, getattr(settings, "target_ref", "") or "")
+        record_run(settings, run_id, repo, ref or getattr(settings, "target_ref", "") or "")
     except Exception:
         pass
     # Return the output folder.
@@ -282,7 +283,8 @@ def cmd_run(args, settings: Settings) -> int:
               f"{line['pr'] or line['reason']}")
 
     # Process the alerts.
-    out = run_alerts(settings, client, orchestrator, args.repo, alerts, run_id, on_record=show)
+    out = run_alerts(settings, client, orchestrator, args.repo, alerts, run_id, on_record=show,
+                     ref=settings.target_ref or "")
     # Tell the user where the records are.
     print(f"Records: {out}")
     # Success exit code.

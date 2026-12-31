@@ -122,8 +122,9 @@ def test_other_repo_still_cannot_start_a_fix(tmp_path, monkeypatch):
     settings = mysql_settings(tmp_path)
     enable_memory_mysql(monkeypatch)
     client = TestClient(create_app(settings), base_url="http://127.0.0.1")
-    connected = client.post("/api/sources/github",
-                            json={"url": "https://github.com/other/repo", "branch": "main"}, headers=H)
+    connected = client.post("/api/sources/github", json={
+        "url": "https://github.com/other/repo", "branch": "main", "fixing_branch": "dev",
+    }, headers=H)
     assert connected.json()["read_only"] is True
     refused = client.post("/api/runs/confirm",
                           json={"repo": "other/repo", "ref": "refs/heads/main", "alerts": [1]}, headers=H)

@@ -149,8 +149,9 @@ def test_branch_pagination_collects_every_page():
 def test_add_requires_branch_and_does_not_connect(tmp_path, monkeypatch):
     client, settings, _db, gh = app_for(tmp_path, monkeypatch, gh=BranchGH())
     missing = client.post("/api/repositories", json={"url": "https://github.com/o/r"}, headers=H)
-    bad_branch = client.post(
-        "/api/repositories", json={"url": "https://github.com/o/r", "branch": "missing"}, headers=H)
+    bad_branch = client.post("/api/repositories", json={
+        "url": "https://github.com/o/r", "branch": "missing", "fixing_branch": "dev",
+    }, headers=H)
     created = add(client)
     assert missing.status_code == 422 and bad_branch.status_code == 400
     assert created.status_code == 200
@@ -162,6 +163,8 @@ def test_add_requires_branch_and_does_not_connect(tmp_path, monkeypatch):
 def test_validate_connect_is_atomic_and_survives_restart(tmp_path, monkeypatch):
     client, settings, db, gh = app_for(tmp_path, monkeypatch, gh=BranchGH())
     repo_id = add(client).json()["id"]
+    changed = client.put(f"/api/repositories/{repo_id}", json={"branch": "dev", "fixing_branch": "main"}, headers=H)
+    assert changed.status_code == 200
     connected = client.post(f"/api/repositories/{repo_id}/validate-connect", json={"branch": "dev"}, headers=H)
     assert connected.status_code == 200
     assert connected.json()["branch"] == "refs/heads/dev"
@@ -207,7 +210,7 @@ def test_connected_branch_update_recalculates_authorization(tmp_path, monkeypatc
     repo_id = add(client).json()["id"]
     connected = client.post(f"/api/repositories/{repo_id}/validate-connect", json={"branch": "main"}, headers=H)
     assert connected.json()["authorized"] is True
-    updated = client.put(f"/api/repositories/{repo_id}", json={"branch": "dev"}, headers=H)
+    updated = client.put(f"/api/repositories/{repo_id}", json={"branch": "dev", "fixing_branch": "main"}, headers=H)
     assert updated.status_code == 200
     assert updated.json()["id"] == repo_id
     assert updated.json()["authorized"] is False and updated.json()["read_only"] is True
@@ -235,9 +238,9 @@ def test_validate_connect_and_mutations_conflict_with_active_run(tmp_path, monke
     started = start_run(client, [1])
     assert started.status_code == 202
     assert add(client, "https://github.com/other/repo").status_code == 409
-    assert client.put(f"/api/repositories/{repo_id}", json={"branch": "dev"}, headers=H).status_code == 409
+    assert client.put(f"/api/repositories/{repo_id}", json={"branch": "dev", "fixing_branch": "main"}, headers=H).status_code == 409
     assert client.post(f"/api/repositories/{repo_id}/select", headers=H).status_code == 409
-    blocked = client.post(f"/api/repositories/{repo_id}/validate-connect", json={"branch": "dev"}, headers=H)
+    blocked = client.post(f"/api/repositories/{repo_id}/validate-connect", json={"branch": "main"}, headers=H)
     assert blocked.status_code == 409
     assert client.delete(f"/api/repositories/{repo_id}", headers=H).status_code == 409
     gate.set()

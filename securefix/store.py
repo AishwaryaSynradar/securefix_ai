@@ -80,6 +80,7 @@ class HistoryStore:
         additions = (
             ("id", "ALTER TABLE sources ADD COLUMN id BIGINT NOT NULL AUTO_INCREMENT UNIQUE FIRST"),
             ("branch", "ALTER TABLE sources ADD COLUMN branch VARCHAR(255) NULL"),
+            ("fixing_branch", self.queries["add_fixing_branch"]),
             ("default_branch", "ALTER TABLE sources ADD COLUMN default_branch VARCHAR(255) NULL"),
             ("validation_status", "ALTER TABLE sources ADD COLUMN validation_status VARCHAR(32) NULL"),
             ("validated_at", "ALTER TABLE sources ADD COLUMN validated_at TIMESTAMP NULL"),
@@ -127,14 +128,14 @@ class HistoryStore:
         return self.get_repository(repository_id)
 
     def save_repository(self, repo: str, url: str, visibility: str, branch: str,
-                        default_branch: str | None, validated_at) -> dict:
+                        default_branch: str | None, validated_at, fixing_branch: str | None = None) -> dict:
         with self.transaction() as cur:
             cur.execute(self.queries["get_source_by_repo"], (repo,))
             if self._rows(cur):
                 raise ValueError("duplicate repository")
             try:
                 cur.execute(self.queries["insert_source"], (
-                    repo, url, visibility, branch, default_branch, "validated", validated_at, f"source:{repo}"))
+                    repo, url, visibility, branch, fixing_branch, default_branch, "validated", validated_at, f"source:{repo}"))
             except Exception as exc:
                 if "Duplicate" in str(exc) or "duplicate" in str(exc).lower():
                     raise ValueError("duplicate repository") from exc
@@ -144,10 +145,10 @@ class HistoryStore:
         return rows[0]
 
     def update_repository(self, repository_id: int, url: str, visibility: str, branch: str,
-                          default_branch: str | None, validated_at) -> dict:
+                          default_branch: str | None, validated_at, fixing_branch: str | None = None) -> dict:
         with self.transaction() as cur:
             cur.execute(self.queries["update_source"], (
-                url, visibility, branch, default_branch, "validated", validated_at, repository_id))
+                url, visibility, branch, fixing_branch, default_branch, "validated", validated_at, repository_id))
             cur.execute(self.queries["get_source"], (repository_id,))
             rows = self._rows(cur)
         if not rows:
@@ -156,9 +157,11 @@ class HistoryStore:
 
     def select_repository(self, repository_id: int, url: str, visibility: str, branch: str,
                           default_branch: str | None, validated_at) -> dict:
+        # Connect and select may refresh validation fields. They must not rewrite either saved branch.
+        del branch, default_branch
         with self.transaction() as cur:
-            cur.execute(self.queries["update_source"], (
-                url, visibility, branch, default_branch, "validated", validated_at, repository_id))
+            cur.execute(self.queries["mark_source_validated"], (
+                url, visibility, "validated", validated_at, repository_id))
             cur.execute(self.queries["upsert_setting"], ("selected_repository_id", str(repository_id)))
             cur.execute(self.queries["get_source"], (repository_id,))
             rows = self._rows(cur)
@@ -167,17 +170,17 @@ class HistoryStore:
         return rows[0]
 
     def connect_repository(self, repo: str, url: str, visibility: str, branch: str,
-                           default_branch: str | None, validated_at) -> dict:
+                           default_branch: str | None, validated_at, fixing_branch: str | None = None) -> dict:
         with self.transaction() as cur:
             cur.execute(self.queries["get_source_by_repo"], (repo,))
             existing = self._rows(cur)
             if existing:
                 repository_id = existing[0]["id"]
-                cur.execute(self.queries["update_source"], (
-                    url, visibility, branch, default_branch, "validated", validated_at, repository_id))
+                cur.execute(self.queries["mark_source_validated"], (
+                    url, visibility, "validated", validated_at, repository_id))
             else:
                 cur.execute(self.queries["insert_source"], (
-                    repo, url, visibility, branch, default_branch, "validated", validated_at, f"source:{repo}"))
+                    repo, url, visibility, branch, fixing_branch, default_branch, "validated", validated_at, f"source:{repo}"))
                 cur.execute(self.queries["get_source_by_repo"], (repo,))
                 repository_id = self._rows(cur)[0]["id"]
             cur.execute(self.queries["upsert_setting"], ("selected_repository_id", str(repository_id)))

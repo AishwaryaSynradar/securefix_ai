@@ -275,7 +275,11 @@ def test_saved_views_do_not_call_github(tmp_path, monkeypatch):
 
 def test_frontend_viewing_contract():
     assert 'id="view-repo"' in PAGE
+    assert 'id="view-repo-search"' in PAGE
+    assert "branch unavailable" in PAGE
     assert 'securefix-viewed-repository' in PAGE
+    assert "No saved retrieval yet for the viewed repository and branch." in PAGE
+    assert "Choose a saved repository to view its saved details." in PAGE
     assert "securefix-selected" in PAGE
     assert "pageGeneration" in PAGE
     assert "repository_id=" in PAGE
