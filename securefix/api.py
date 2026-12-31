@@ -329,14 +329,22 @@ def create_app(settings: Settings) -> FastAPI:
     def repository_unavailable() -> HTTPException:
         return HTTPException(503, "Repository management is unavailable because MySQL cannot be reached.")
 
+    schema_ready = False
+
     def open_repository_store() -> HistoryStore:
+        nonlocal schema_ready
         store = HistoryStore(settings)
         if not store.available():
             raise repository_unavailable()
+        # shortcut: real MySQL schema is checked once per process; restart after a manual schema change.
+        if schema_ready and store._connect is None:
+            return store
         try:
             store.initialize()
         except Exception as exc:
             raise repository_unavailable() from exc
+        if store._connect is None:
+            schema_ready = True
         return store
 
     def same_branch(left: str | None, right: str | None) -> bool:
@@ -358,18 +366,21 @@ def create_app(settings: Settings) -> FastAPI:
         except GitHubUrlError:
             return False
 
-    def repository_authorized(repo: str, branch: str | None) -> bool:
-        target_repo, target_ref = authorized()
+    def repository_authorized(repo: str, branch: str | None, selected: dict | None = None) -> bool:
+        if selected is None:
+            target_repo, target_ref = authorized()
+        else:
+            target_repo, target_ref = selected.get("repo") or "", selected.get("branch") or ""
         return bool(
             repo and branch and target_repo and target_ref
             and repo == target_repo and same_branch(branch, target_ref)
         )
 
-    def public_repository(row: dict) -> dict:
+    def public_repository(row: dict, selected: dict | None = None) -> dict:
         branch = row.get("branch") or None
         fixing_branch = row.get("fixing_branch") or None
         allowed = (
-            repository_authorized(row["repo"], branch)
+            repository_authorized(row["repo"], branch, selected)
             and known_branch(fixing_branch)
             and not same_branch(branch, fixing_branch)
         )
@@ -545,7 +556,7 @@ def create_app(settings: Settings) -> FastAPI:
         management = "unavailable"
         if database == "available":
             try:
-                store.initialize()
+                open_repository_store()
                 selected = store.selected_repository()
                 management = "available"
             except Exception:
@@ -965,7 +976,7 @@ def create_app(settings: Settings) -> FastAPI:
         store = open_repository_store()
         selected = store.selected_repository()
         return clean({
-            "repositories": [public_repository(row) for row in store.list_repositories()],
+            "repositories": [public_repository(row, selected) for row in store.list_repositories()],
             "selected_repository_id": None if not selected else selected["id"],
         })
 
@@ -1140,19 +1151,22 @@ def create_app(settings: Settings) -> FastAPI:
             return None
         return sorted(sessions, key=lambda item: item.get("created_at", ""), reverse=True)[0]
 
-    def verified_session(session: dict) -> dict:
+    def verified_session(session: dict, store: HistoryStore | None = None) -> dict:
         folder = Path(settings.retrievals_dir) / str(session.get("session_id") or "")
-        store = HistoryStore(settings)
-        if store.available():
-            reconcile(settings, store)
+        store = store or HistoryStore(settings)
+        usable = store if store.available() else None
         if not folder.exists():
-            return {**session, **verify_retrieval(settings, store if store.available() else None, None, session)}
+            return {**session, **verify_retrieval(settings, usable, None, session)}
         try:
-            return apply_retrieval_verification(settings, store if store.available() else None, folder, session)
+            return apply_retrieval_verification(settings, usable, folder, session)
         except (OSError, ValueError):
-            result = verify_retrieval(settings, store if store.available() else None, folder, session)
+            result = verify_retrieval(settings, usable, folder, session)
             result["persistence"] = "incomplete"
             return {**session, **result}
+
+    def reconcile_view(store: HistoryStore) -> None:
+        if store.available():
+            reconcile(settings, store)
 
     def resolve_view(repository_id: int | None) -> dict:
         store = open_repository_store()
@@ -1228,7 +1242,7 @@ def create_app(settings: Settings) -> FastAPI:
                 return False
         return True
 
-    def viewed_sessions(view: dict, verified_only: bool = False) -> list[dict]:
+    def matching_sessions(view: dict) -> list[dict]:
         root = Path(settings.retrievals_dir)
         sessions = []
         if root.exists():
@@ -1237,18 +1251,29 @@ def create_app(settings: Settings) -> FastAPI:
                     session = json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     continue
-                if not isinstance(session, dict) or not session_matches_view(session, view):
-                    continue
-                current = verified_session(session)
-                if verified_only and current.get("persistence") != "complete":
-                    continue
-                sessions.append(current)
+                if isinstance(session, dict) and session_matches_view(session, view):
+                    sessions.append(session)
         sessions.sort(key=lambda item: item.get("created_at", ""), reverse=True)
         return sessions
 
+    def viewed_sessions(view: dict, verified_only: bool = False) -> list[dict]:
+        reconcile_view(view["store"])
+        sessions = []
+        for session in matching_sessions(view):
+            current = verified_session(session, view["store"])
+            if verified_only and current.get("persistence") != "complete":
+                continue
+            sessions.append(current)
+        return sessions
+
     def latest_viewed_session(view: dict, verified_only: bool = True) -> dict | None:
-        sessions = viewed_sessions(view, verified_only=verified_only)
-        return sessions[0] if sessions else None
+        reconcile_view(view["store"])
+        for session in matching_sessions(view):
+            current = verified_session(session, view["store"])
+            if verified_only and current.get("persistence") != "complete":
+                continue
+            return current
+        return None
 
     def run_identity(run_id: str, store: HistoryStore | None = None, live: dict | None = None) -> dict | None:
         folder = settings.runs_dir / run_id

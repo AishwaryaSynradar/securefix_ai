@@ -32,8 +32,7 @@ a { color: var(--act); }
 #repo { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-box { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 280px; }
 .view-box label { color: var(--muted); font-size: 13px; }
-.view-box input, .view-box select { min-width: 0; flex: 1 1 160px; max-width: 280px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); color: var(--ink); }
-.view-status { color: var(--muted); font-size: 13px; }
+.view-box input, .view-box select { min-width: 0; flex: 1 1 160px; max-width: 420px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); color: var(--ink); }
 .icon-btn { background: var(--sheet); border: 1px solid var(--line); color: var(--ink); width: 36px; height: 36px; display: inline-grid; place-items: center; cursor: pointer; border-radius: var(--radius); }
 .menu-btn { display: none; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 16px 0; }
@@ -202,7 +201,6 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
   .checks li { grid-template-columns: 1fr; }
   .view-box { flex-basis: 100%; flex-wrap: wrap; }
   .view-box select, .view-box input { max-width: none; }
-  .view-status { flex: 1 1 100%; }
   #repo { white-space: normal; }
 }
 @media (max-width: 760px) {
@@ -249,7 +247,6 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
       <select id="view-repo" aria-label="View saved repository" disabled>
         <option value="">Loading repositories…</option>
       </select>
-      <span class="view-status" id="view-status"></span>
     </div>
   </header>
   <main id="main" aria-live="polite">Loading…</main>
@@ -500,10 +497,6 @@ function authLabel(facts) {
   if (facts.branchConflict) return `AI Fix is not authorized. Connected checking branch: ${branchName(facts.connectedRef)}.`;
   return "Read-only";
 }
-function viewingLabel() {
-  const viewing = viewedRepo();
-  return viewing ? `${viewing.repo}${viewing.branch ? ` (${branchName(viewing.branch)})` : " (branch unavailable)"}` : "Select a repository";
-}
 function viewRepository(id) {
   viewedId = id;
   sessionStorage.setItem(VIEW_KEY, String(id));
@@ -560,8 +553,6 @@ function showRepo(facts) {
   document.getElementById("repo").textContent = facts.connected
     ? `Connected: ${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}${facts.readOnly ? " · Read-only" : facts.authorized ? " · AI Fix authorized" : ""}`
     : facts.configuredRepo ? `Configured: ${facts.configuredRepo}. No repository connected.` : "No repository connected";
-  const status = document.getElementById("view-status");
-  if (status) status.textContent = `Viewing: ${viewingLabel()}`;
 }
 function renderViewOptions() {
   const select = document.getElementById("view-repo");
@@ -916,13 +907,16 @@ async function overview() {
         h("a", { class: "primary", href: "#/repository" }, "Open repository")));
     return;
   }
-  const data = await api(viewedPath("/api/overview"));
-  const latest = await latestRetrieval();
-  let alerts = null, runs = null, pulls = null, intel = null, alertError = null, runError = null, pullError = null, intelError = null;
-  try { alerts = await api(viewedPath("/api/alerts")); } catch (e) { alertError = e; }
-  try { runs = await api(viewedPath("/api/runs")); } catch (e) { runError = e; }
-  try { pulls = await api(viewedPath("/api/pulls")); } catch (e) { pullError = e; }
-  try { intel = await api(viewedPath("/api/intelligence")); } catch (e) { intelError = e; }
+  const [data, latest, alertResult, runResult, pullResult, intelResult] = await Promise.all([
+    api(viewedPath("/api/overview")),
+    latestRetrieval(),
+    api(viewedPath("/api/alerts")).then(value => ({ value }), error => ({ error })),
+    api(viewedPath("/api/runs")).then(value => ({ value }), error => ({ error })),
+    api(viewedPath("/api/pulls")).then(value => ({ value }), error => ({ error })),
+    api(viewedPath("/api/intelligence")).then(value => ({ value }), error => ({ error })),
+  ]);
+  const alerts = alertResult.value ?? null, runs = runResult.value ?? null, pulls = pullResult.value ?? null, intel = intelResult.value ?? null;
+  const alertError = alertResult.error || null, runError = runResult.error || null, pullError = pullResult.error || null, intelError = intelResult.error || null;
   const viewing = viewedRepo();
   const retrievalMatches = Boolean(latest && viewing && latest.repo === viewing.repo);
   const retrieval = retrievalMatches ? data.retrieval : null;
@@ -936,10 +930,6 @@ async function overview() {
     h("p", { class: "muted" }, data.note || "Counts come from the latest retrieval and saved run files. SecureFix did not start a scan."),
     h("section", { class: "stack" },
       h("div", { class: "facts" },
-        fact("Configured repository", facts.configuredRepo ? `${facts.configuredRepo}${facts.configuredRef ? ` (${branchName(facts.configuredRef)})` : ""}` : "Not available"),
-        fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
-        fact("Authorization", authLabel(facts)),
-        fact("Viewing", viewingLabel()),
         fact("Latest retrieval", data.availability === "branch_unavailable" ? "Branch information unavailable" : retrieval ? known(RETRIEVAL, retrieval.status, retrieval.label || "Unknown") : "Not retrieved")),
       facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
       gettingStarted(facts, { retrieval }, alerts, runs, pulls)),
@@ -1523,12 +1513,6 @@ async function retrieve() {
     pageHead("Retrieve existing results", "Read existing GitHub CodeQL alerts. SecureFix does not start a scan."),
     viewingOther ? h("div", { class: "notice" }, "Live retrieval operates on the connected repository. Viewing another repository does not change the retrieval target.") : null,
     facts.readOnly ? h("div", { class: "notice" }, "This repository is connected and read-only. Retrieval is allowed. AI Fix is not authorized for this repository or branch.") : null,
-    h("div", { class: "facts" },
-      fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
-      fact("Viewing", viewingLabel()),
-      fact("Checking branch", facts.connected ? (branchName(facts.connectedRef) || "Unavailable") : "Not available"),
-      fact("Fixing Branch", facts.connected ? (branchName(facts.connectedFixingRef) || "Unavailable") : "Not available"),
-      fact("Authorization", authLabel(facts))),
     facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
     latestError ? errorBox(latestError) : null,
     !facts.connected ? emptyState("No repository connected", "Connect a public GitHub repository, then retrieve the alerts GitHub already has.",
@@ -1751,10 +1735,6 @@ async function workspace() {
     h("a", { class: "primary", href: "#/vulnerabilities" }, "Review alerts")));
   mount(
     pageHead("Fixes", "Review each finding before starting an AI fix. Selecting alerts does not start a fix."),
-    h("div", { class: "facts" },
-      fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
-      fact("Viewing", viewingLabel()),
-      fact("Authorization", authLabel(facts))),
     viewingOther ? h("div", { class: "notice" }, "AI Fix operates on the connected authorized repository. Viewing another repository does not change that authorization.") : null,
     facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
     facts.readOnly && !facts.branchConflict ? h("div", { class: "notice" }, "This repository is connected and read-only. AI Fix is not authorized for this repository or branch.") : null,

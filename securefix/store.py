@@ -54,16 +54,26 @@ class HistoryStore:
         self.settings = settings
         self._connect = connect
         self._init, self.queries = load_sql()
+        self._available = None
+        self._fetched = {}
 
     def available(self) -> bool:
+        if self._available is not None:
+            return self._available
         if not mysql_configured(self.settings):
+            self._available = False
             return False
         try:
             with self._connection() as conn:
                 conn.cursor().execute("SELECT 1")
-            return True
+            self._available = True
         except Exception:
-            return False
+            self._available = False
+        return self._available
+
+    def _forget(self) -> None:
+        self._available = None
+        self._fetched.clear()
 
     def initialize(self) -> None:
         with self._connection() as conn:
@@ -93,6 +103,7 @@ class HistoryStore:
 
     @contextmanager
     def transaction(self):
+        self._forget()
         conn = self._connection()
         try:
             cur = conn.cursor()
@@ -213,17 +224,24 @@ class HistoryStore:
         return rows[0]
 
     def execute(self, name: str, params: tuple = ()) -> None:
+        self._forget()
         with self._connection() as conn:
             conn.cursor().execute(self.queries[name], params)
             conn.commit()
 
     def fetch(self, name: str, params: tuple = ()) -> list[dict]:
+        key = (name, params)
+        cached = self._fetched.get(key)
+        if cached is not None:
+            return [dict(row) for row in cached]
         with self._connection() as conn:
             cur = conn.cursor()
             cur.execute(self.queries[name], params)
             rows = cur.fetchall()
             columns = [col[0] for col in cur.description]
-        return [dict(zip(columns, row, strict=True)) for row in rows]
+        found = [dict(zip(columns, row, strict=True)) for row in rows]
+        self._fetched[key] = found
+        return [dict(row) for row in found]
 
     def _connection(self):
         if self._connect is not None:

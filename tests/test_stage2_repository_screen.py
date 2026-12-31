@@ -289,8 +289,12 @@ def test_frontend_repository_screen_contract():
     assert 'title: "View"' in PAGE and 'title: "Update"' in PAGE and 'title: "Delete"' in PAGE
     assert "createElementNS" in PAGE
     assert "Use Validate and Connect to change the connected repository." in PAGE
-    assert PAGE.count('fact("Configured repository"') == 1
-    assert PAGE.count('fact("Checking branch"') == 1
+    assert PAGE.count('fact("Configured repository"') == 0
+    assert PAGE.count('fact("Checking branch"') == 0
+    assert 'fact("Connected"' not in PAGE
+    assert 'fact("Viewing"' not in PAGE
+    assert 'fact("Authorization"' not in PAGE
+    assert 'id="view-status"' not in PAGE
     repo_page = PAGE.split("async function repository()", 1)[1].split("function when(", 1)[0]
     assert 'fact("Connected"' not in repo_page
     assert 'fact("Viewing"' not in repo_page
