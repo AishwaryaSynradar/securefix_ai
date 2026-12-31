@@ -143,7 +143,8 @@ def test_sources_retrieval_and_read_only_repo(tmp_path, monkeypatch):
     connected = client.post("/api/sources/github", json={
         "url": "https://github.com/other/repo", "branch": "main", "fixing_branch": "dev",
     }, headers=H)
-    assert connected.status_code == 200 and connected.json()["read_only"] is True
+    assert connected.status_code == 200 and connected.json()["read_only"] is False
+    assert connected.json()["authorized"] is True
     assert connected.json()["persistence"] == "complete"
     assert "ghsecret" not in connected.text
     session = client.post("/api/retrievals", json={}, headers=H).json()
@@ -155,7 +156,7 @@ def test_sources_retrieval_and_read_only_repo(tmp_path, monkeypatch):
     assert finding["instance_ref"] == "refs/heads/main" and finding["analysis_id"] == 9
     assert finding["session_id"] == session["session_id"]
     refused = client.post("/api/runs/confirm",
-                          json={"repo": "other/repo", "ref": "refs/heads/main", "alerts": [1]}, headers=H)
+                          json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [1]}, headers=H)
     assert refused.status_code == 403
     history = client.get("/api/history")
     assert history.status_code == 200

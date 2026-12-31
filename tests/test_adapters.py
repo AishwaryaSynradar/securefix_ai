@@ -125,10 +125,10 @@ def test_other_repo_still_cannot_start_a_fix(tmp_path, monkeypatch):
     connected = client.post("/api/sources/github", json={
         "url": "https://github.com/other/repo", "branch": "main", "fixing_branch": "dev",
     }, headers=H)
-    assert connected.json()["read_only"] is True
+    assert connected.json()["read_only"] is False
     refused = client.post("/api/runs/confirm",
-                          json={"repo": "other/repo", "ref": "refs/heads/main", "alerts": [1]}, headers=H)
+                          json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [1]}, headers=H)
     assert refused.status_code == 403
-    started = client.post("/api/runs", json={"repo": "other/repo", "ref": "refs/heads/main", "alerts": [1],
+    started = client.post("/api/runs", json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [1],
                                              "confirmation_id": "missing"}, headers=H)
     assert started.status_code == 403

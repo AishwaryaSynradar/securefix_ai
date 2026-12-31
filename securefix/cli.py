@@ -39,9 +39,21 @@ from securefix.validation.sandbox import LocalExecutor, Sandbox
 
 
 # Create a GitHub client from settings.
+def connected_repository(settings: Settings) -> dict | None:
+    from securefix.store import HistoryStore
+
+    store = HistoryStore(settings)
+    if not store.available():
+        return None
+    store.initialize()
+    return store.selected_repository()
+
+
 def _github(settings: Settings) -> GitHubClient:
-    # Token and API URL from .env.
-    return GitHubClient(settings.github_token, settings.github_api_url)
+    row = connected_repository(settings) or {}
+    token = row.get("github_token") or ""
+    api_url = row.get("github_api_url") or "https://api.github.com"
+    return GitHubClient(token, api_url)
 
 
 # Create only the Review Agent (used by the `triage` command).
@@ -82,7 +94,8 @@ def build_orchestrator(settings: Settings, client: GitHubClient) -> Orchestrator
 # `securefix alerts`: print open CodeQL alerts.
 def cmd_alerts(args, settings: Settings) -> int:
     # Each open alert on the target branch.
-    for a in _github(settings).list_alerts(args.repo, ref=settings.target_ref or None):
+    row = connected_repository(settings) or {}
+    for a in _github(settings).list_alerts(args.repo, ref=row.get("branch") or None):
         # Where the alert is.
         loc = a["most_recent_instance"]["location"]
         # Severity, or "-" if none.
@@ -247,8 +260,9 @@ def cmd_run(args, settings: Settings) -> int:
     print("WARNING: target code runs on this machine as your user. Use only trusted repositories.",
           file=sys.stderr)
     # Remediation stays on the runtime authorized repository.
-    if settings.target_repo and args.repo != settings.target_repo:
-        print(f"error: remediation is authorized only for {settings.target_repo}", file=sys.stderr)
+    row = connected_repository(settings)
+    if not row or row.get("repo") != args.repo:
+        print("error: remediation is authorized only for the connected repository", file=sys.stderr)
         return 2
     # GitHub client.
     client = _github(settings)
@@ -256,7 +270,7 @@ def cmd_run(args, settings: Settings) -> int:
     orchestrator = build_orchestrator(settings, client)
 
     # Open alerts on the target branch.
-    alerts = client.list_alerts(args.repo, ref=settings.target_ref or None)
+    alerts = client.list_alerts(args.repo, ref=row.get("branch") or None)
     # Only specific alerts requested.
     if not args.all:
         # Requested alert numbers.
@@ -284,7 +298,7 @@ def cmd_run(args, settings: Settings) -> int:
 
     # Process the alerts.
     out = run_alerts(settings, client, orchestrator, args.repo, alerts, run_id, on_record=show,
-                     ref=settings.target_ref or "")
+                     ref=row.get("branch") or "")
     # Tell the user where the records are.
     print(f"Records: {out}")
     # Success exit code.
@@ -360,11 +374,12 @@ def main(argv: list[str] | None = None) -> int:
     # Commands that need a repository.
     if args.command in ("alerts", "run"):
         # Fall back to TARGET_REPO from .env.
-        args.repo = args.repo or settings.target_repo
+        row = connected_repository(settings)
+        args.repo = args.repo or ((row or {}).get("repo") or "")
         # Still no repo.
         if not args.repo:
             # Print usage and exit.
-            parser.error("--repo is required when TARGET_REPO is not set")
+            parser.error("--repo is required when no repository is connected")
     # Command name -> function.
     handlers = {"alerts": cmd_alerts, "triage": cmd_triage, "run": cmd_run, "ui": cmd_ui}
     # Run the command; known API errors give exit code 2.

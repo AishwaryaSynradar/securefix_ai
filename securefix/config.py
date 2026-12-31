@@ -68,13 +68,10 @@ def load_settings() -> Settings:
         # Same evaluated model for fixes by default.
         openai_model_fix=os.getenv("OPENAI_MODEL_FIX", "gpt-4o"),
         # Empty string means "not set"; the GitHub client reports a clear error later.
-        github_token=os.getenv("GITHUB_TOKEN", ""),
-        # Strip a trailing slash so paths can be appended safely.
-        github_api_url=os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/"),
-        # Default for --repo in the CLI.
-        target_repo=os.getenv("TARGET_REPO", ""),
-        # Optional ref filter when listing alerts.
-        target_ref=os.getenv("TARGET_REF", ""),
+        github_token="",
+        github_api_url="https://api.github.com",
+        target_repo="",
+        target_ref="",
         # Never allow more than 3 attempts, even if .env says more.
         max_attempts=min(_int("SECUREFIX_MAX_ATTEMPTS", 3), 3),
         # Review Agent confidence threshold.

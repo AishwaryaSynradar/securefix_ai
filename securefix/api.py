@@ -291,7 +291,13 @@ def create_app(settings: Settings) -> FastAPI:
         return sorted(out, key=lambda r: r["saved_at"], reverse=True)
 
     def authorized() -> tuple[str, str]:
-        return settings.target_repo, settings.target_ref or ""
+        try:
+            selected = open_repository_store().selected_repository()
+        except HTTPException:
+            return "", ""
+        if not selected:
+            return "", ""
+        return selected.get("repo") or "", selected.get("branch") or ""
 
     def connected_source() -> tuple[str, str]:
         store = open_repository_store()
@@ -305,7 +311,7 @@ def create_app(settings: Settings) -> FastAPI:
     def require_authorized_connection() -> tuple[str, str]:
         repo, ref = authorized()
         if not repo or not ref:
-            raise HTTPException(400, "Set TARGET_REPO and TARGET_REF before remediation.")
+            raise HTTPException(400, "Connect a repository with a saved checking branch before remediation.")
         store = open_repository_store()
         selected = store.selected_repository()
         saved = selected.get("branch") if selected else None
@@ -316,9 +322,8 @@ def create_app(settings: Settings) -> FastAPI:
             fixing_label = fixing if known_branch(fixing) else "unavailable"
             raise HTTPException(
                 403,
-                "Remediation is authorized only for the configured repository and branch. "
-                f"Connected checking branch: {saved_label}. Connected Fixing Branch: {fixing_label}. "
-                f"Configured TARGET_REF: {ref or 'unavailable'}.")
+                "Remediation is authorized only for the connected repository and checking branch. "
+                f"Connected checking branch: {saved_label}. Connected Fixing Branch: {fixing_label}.")
         return selected["repo"], normalize_ref(saved)
 
     def repository_unavailable() -> HTTPException:
@@ -375,6 +380,8 @@ def create_app(settings: Settings) -> FastAPI:
             "visibility": row.get("visibility"),
             "branch": branch,
             "fixing_branch": fixing_branch,
+            "github_api_url": row.get("github_api_url") or "https://api.github.com",
+            "github_token_set": bool(row.get("github_token")),
             "default_branch": row.get("default_branch"),
             "validation_status": row.get("validation_status") or "unavailable",
             "validated_at": str(row["validated_at"]) if row.get("validated_at") else None,
@@ -429,22 +436,31 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(400, "GITHUB_API_URL must be an HTTPS GitHub API URL.")
         return raw
 
-    def github_client(github_token: str | None = None, github_api_url: str | None = None):
-        token = (github_token or "").strip()
-        api_url = normalize_api_url(github_api_url) if github_api_url else (settings.github_api_url or "https://api.github.com")
-        use_token = token or settings.github_token
-        default_url = (settings.github_api_url or "https://api.github.com").rstrip("/")
-        if not token and api_url == default_url:
+    def saved_repository_for(url: str) -> dict | None:
+        try:
+            repo = parse_github_repo_url(url)
+        except GitHubUrlError:
+            return None
+        try:
+            return open_repository_store().get_repository_by_repo(repo)
+        except HTTPException:
+            return None
+
+    def github_client(github_token: str | None = None, github_api_url: str | None = None, row: dict | None = None):
+        token = (github_token or "").strip() or str((row or {}).get("github_token") or "")
+        api_url = normalize_api_url(github_api_url or (row or {}).get("github_api_url") or "https://api.github.com")
+        if not token:
             return cli._github(settings), token
-        return GitHubClient(use_token, api_url), token
+        return GitHubClient(token, api_url), token
 
     def discover_branches(url: str, github_token: str | None = None, github_api_url: str | None = None) -> dict:
         try:
             repo = parse_github_repo_url(url)
         except GitHubUrlError as exc:
             raise HTTPException(400, str(exc)) from exc
-        client, secret = github_client(github_token, github_api_url)
+        secret = ""
         try:
+            client, secret = github_client(github_token, github_api_url, saved_repository_for(url))
             info = client.get_repository(repo)
             branches = client.list_branches(repo)
         except GitHubError as exc:
@@ -524,6 +540,7 @@ def create_app(settings: Settings) -> FastAPI:
         # Repository, attempt limit and any active run.
         store = HistoryStore(settings)
         connected_repo, connected_ref, connected_fixing_ref = "", "", ""
+        selected = None
         database = "available" if store.available() else "unavailable"
         management = "unavailable"
         if database == "available":
@@ -537,8 +554,8 @@ def create_app(settings: Settings) -> FastAPI:
                 connected_repo = selected.get("repo") or ""
                 connected_ref = selected.get("branch") or ""
                 connected_fixing_ref = selected.get("fixing_branch") or ""
-        return {"repo": settings.target_repo, "ref": settings.target_ref,
-                "github_api_url": settings.github_api_url or "https://api.github.com",
+        return {"repo": connected_repo, "ref": connected_ref,
+                "github_api_url": (selected.get("github_api_url") if selected else None) or "https://api.github.com",
                 "max_attempts": settings.max_attempts,
                 "active_run": active(), "connected_repo": connected_repo,
                 "connected_ref": connected_ref,
@@ -790,8 +807,8 @@ def create_app(settings: Settings) -> FastAPI:
             "connected_fixing_ref": "" if not public or not public["fixing_branch"] else public["fixing_branch"],
             "selected_repository_id": None if not public else public["id"],
             "selected": public,
-            "remediation_repo": settings.target_repo,
-            "remediation_ref": settings.target_ref,
+            "remediation_repo": "" if not public else public["repo"],
+            "remediation_ref": "" if not public or not public["branch"] else public["branch"],
             "repository_management": "available",
         })
 
@@ -973,7 +990,9 @@ def create_app(settings: Settings) -> FastAPI:
             try:
                 row = store.save_repository(
                     repo, f"https://github.com/{repo}", visibility, ref, info.get("default_branch"),
-                    datetime.now(UTC).replace(tzinfo=None), fixing)
+                    datetime.now(UTC).replace(tzinfo=None), fixing,
+                    (body.github_token or "").strip() or None,
+                    (body.github_api_url or "").strip() or "https://api.github.com")
             except ValueError as exc:
                 raise HTTPException(409, "That repository is already saved.") from exc
             except Exception as exc:
@@ -1024,9 +1043,11 @@ def create_app(settings: Settings) -> FastAPI:
         with lock:
             refuse_if_running()
             try:
+                token = (body.github_token or "").strip() or row.get("github_token")
+                api_url = (body.github_api_url or "").strip() or row.get("github_api_url") or "https://api.github.com"
                 updated = store.update_repository(
                     repository_id, f"https://github.com/{repo}", visibility, ref, info.get("default_branch"),
-                    datetime.now(UTC).replace(tzinfo=None), fixing)
+                    datetime.now(UTC).replace(tzinfo=None), fixing, token, api_url)
             except Exception as exc:
                 raise HTTPException(
                     503, "Repository management is unavailable because the repository could not be saved.") from exc
@@ -1041,8 +1062,8 @@ def create_app(settings: Settings) -> FastAPI:
         row = repository_or_404(store, repository_id)
         saved = require_saved_checking_branch(row)
         fixing = require_saved_fixing_branch(row)
-        repo, ref, info = validate_github(row["url"], saved)
-        validate_github(row["url"], fixing)
+        repo, ref, info = validate_github(row["url"], saved, row.get("github_token"), row.get("github_api_url"))
+        validate_github(row["url"], fixing, row.get("github_token"), row.get("github_api_url"))
         visibility = info.get("visibility") or ("private" if info.get("private") else "public")
         with lock:
             refuse_if_running()
@@ -1063,8 +1084,11 @@ def create_app(settings: Settings) -> FastAPI:
         saved = require_matching_fixing_branch(row, body.branch)
         with lock:
             refuse_if_running()
-            repo, ref, info = validate_github(row["url"] or f"https://github.com/{row['repo']}", saved)
-            validate_github(row["url"] or f"https://github.com/{row['repo']}", require_saved_fixing_branch(row))
+            repo, ref, info = validate_github(
+                row["url"] or f"https://github.com/{row['repo']}", saved, row.get("github_token"), row.get("github_api_url"))
+            validate_github(
+                row["url"] or f"https://github.com/{row['repo']}", require_saved_fixing_branch(row),
+                row.get("github_token"), row.get("github_api_url"))
             visibility = info.get("visibility") or ("private" if info.get("private") else "public")
             try:
                 selected = store.select_repository(

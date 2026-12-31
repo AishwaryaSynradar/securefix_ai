@@ -11,8 +11,8 @@ from test_api import H, make_settings, start_run, wait, wire
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "codeql_alert_sqli.json").read_text(encoding="utf-8"))
 SOURCE_COLUMNS = (
-    "id", "repo", "url", "visibility", "branch", "fixing_branch", "default_branch",
-    "validation_status", "validated_at", "updated_at",
+    "id", "repo", "url", "visibility", "branch", "fixing_branch", "github_token", "github_api_url",
+    "default_branch", "validation_status", "validated_at", "updated_at",
 )
 
 
@@ -70,8 +70,9 @@ class MemoryConn:
             self.db["next_id"] += 1
             self.db["sources"][row_id] = {
                 "id": row_id, "repo": repo, "url": params[1], "visibility": params[2],
-                "branch": params[3], "fixing_branch": params[4], "default_branch": params[5],
-                "validation_status": params[6], "validated_at": params[7], "operation_id": params[8],
+                "branch": params[3], "fixing_branch": params[4], "github_token": params[5],
+                "github_api_url": params[6], "default_branch": params[7],
+                "validation_status": params[8], "validated_at": params[9], "operation_id": params[10],
                 "updated_at": "2026-01-01",
             }
             return
@@ -82,10 +83,11 @@ class MemoryConn:
                            validation_status=params[2], validated_at=params[3])
             return
         if text.startswith("UPDATE sources"):
-            row = self.db["sources"].get(params[7])
+            row = self.db["sources"].get(params[9])
             if row:
                 row.update(url=params[0], visibility=params[1], branch=params[2], fixing_branch=params[3],
-                           default_branch=params[4], validation_status=params[5], validated_at=params[6])
+                           github_token=params[4], github_api_url=params[5], default_branch=params[6],
+                           validation_status=params[7], validated_at=params[8])
             return
         if text.startswith("DELETE FROM sources"):
             self.db["sources"].pop(params[0], None)
@@ -264,7 +266,7 @@ def test_add_list_get_update_select_and_delete(tmp_path, monkeypatch):
     assert created.status_code == 200
     body = created.json()
     assert body["repo"] == "o/r" and body["branch"] == "refs/heads/main"
-    assert body["authorized"] is True and body["read_only"] is False
+    assert body["authorized"] is False and body["read_only"] is True
     listed = client.get("/api/repositories").json()
     assert listed["selected_repository_id"] is None
     assert listed["repositories"][0]["id"] == body["id"]
@@ -277,6 +279,7 @@ def test_add_list_get_update_select_and_delete(tmp_path, monkeypatch):
     assert updated.json()["authorized"] is False and updated.json()["read_only"] is True
     selected = client.post(f"/api/repositories/{body['id']}/select", headers=H)
     assert selected.status_code == 200
+    assert selected.json()["authorized"] is True
     assert client.get("/api/repositories").json()["selected_repository_id"] == body["id"]
     sources = client.get("/api/sources").json()
     assert sources["connected_repo"] == "o/r" and sources["connected_ref"] == "refs/heads/dev"
@@ -341,7 +344,8 @@ def test_authorization_requires_exact_target_repo_and_branch(tmp_path, monkeypat
     allowed = add(client, "https://github.com/o/r", "main").json()
     other = add(client, "https://github.com/other/repo", "main").json()
     branch = add(client, "https://github.com/o/dev-repo", "dev").json()
-    assert allowed["authorized"] is True
+    assert client.post(f"/api/repositories/{allowed['id']}/select", headers=H).status_code == 200
+    assert client.get(f"/api/repositories/{allowed['id']}").json()["authorized"] is True
     assert other["authorized"] is False and other["read_only"] is True
     assert branch["authorized"] is False and branch["read_only"] is True
 
@@ -368,7 +372,7 @@ def test_mysql_unavailable_does_not_select_target_repo(tmp_path, monkeypatch):
     assert listed.status_code == 503 and sources.status_code == 503 and connected.status_code == 503
     assert "MySQL" in listed.json()["detail"]
     assert cfg["connected_repo"] == "" and cfg["connected_ref"] == ""
-    assert cfg["repo"] == "o/r"
+    assert cfg["repo"] == ""
     assert cfg["repository_management"] == "unavailable"
 
 
@@ -428,7 +432,7 @@ def test_sources_github_saves_and_selects(tmp_path, monkeypatch):
     }, headers=H)
     assert connected.status_code == 200
     body = connected.json()
-    assert body["read_only"] is True and body["persistence"] == "complete"
+    assert body["read_only"] is False and body["authorized"] is True and body["persistence"] == "complete"
     assert client.get("/api/sources").json()["connected_repo"] == "other/repo"
     assert client.get("/api/config").json()["connected_repo"] == "other/repo"
 
@@ -457,6 +461,8 @@ def test_migration_keeps_existing_rows_without_inventing_a_branch(tmp_path):
     assert all(row["branch"] is None for row in rows)
     assert all(row.get("fixing_branch") is None for row in rows)
     assert "fixing_branch" in db["alters"]
+    assert "github_token" in db["alters"]
+    assert "github_api_url" in db["alters"]
     assert store.selected_repository() is None
 
 

@@ -305,7 +305,7 @@ const PLAIN = [
   [/(POST|PUT|PATCH) \S+ -> 403|push to .* failed: .*-> 403|PR creation failed: .*-> 403/, "GitHub rejected a write request, so SecureFix couldn't save the change there."],
   [/-> 401/, "GitHub didn't accept the configured credentials. Check the GitHub token."],
   [/-> 404/, "GitHub couldn't find what was requested, or the token can't see it."],
-  [/GITHUB_TOKEN is not set/, "No GitHub token is set up. Add GITHUB_TOKEN to the .env file."],
+  [/GITHUB_TOKEN is not set/, "No GitHub token is saved for the connected repository. Update the repository and save a token."],
   [/OPENAI_API_KEY is not set/, "No OpenAI key is set up. Add OPENAI_API_KEY to the .env file."],
   [/(GET|POST) \S+ failed:/, "SecureFix couldn't connect to GitHub."],
   [/OpenAI call failed/, "SecureFix couldn't get an answer from the OpenAI model."],
@@ -497,7 +497,7 @@ function authLabel(facts) {
   if (!facts.connectedRef) return "Read-only. Checking branch unavailable.";
   if (!facts.connectedFixingRef) return "Read-only. Fixing Branch unavailable.";
   if (facts.authorized) return "AI Fix authorized";
-  if (facts.branchConflict) return `AI Fix is not authorized. Connected checking branch: ${branchName(facts.connectedRef)}. Configured TARGET_REF: ${branchName(facts.configuredRef)}.`;
+  if (facts.branchConflict) return `AI Fix is not authorized. Connected checking branch: ${branchName(facts.connectedRef)}.`;
   return "Read-only";
 }
 function viewingLabel() {
@@ -1124,13 +1124,13 @@ async function repository() {
     connected_fixing_ref: connectedRow && connectedRow.fixing_branch ? connectedRow.fixing_branch : "",
   });
   showRepo(facts);
-  const addToken = h("input", { id: "add-github-token", type: "password", autocomplete: "off", placeholder: "Leave blank to use the configured token" });
+  const addToken = h("input", { id: "add-github-token", type: "password", autocomplete: "off", placeholder: "GitHub token for this repository" });
   const addApi = h("input", { id: "add-github-api", type: "url", value: config.github_api_url || "https://api.github.com" });
   const addUrl = h("input", { id: "repo-url", type: "text", required: true, placeholder: "dSahilP/random-repo-test-code-scan" });
   const addRef = h("input", { id: "add-target-ref", type: "text", placeholder: "refs/heads/main" });
   const addCheck = branchControl("add-check", "Checking branch");
   const addFix = branchControl("add-fix", "Fixing Branch");
-  const editToken = h("input", { id: "edit-github-token", type: "password", autocomplete: "off", placeholder: "Leave blank to use the configured token" });
+  const editToken = h("input", { id: "edit-github-token", type: "password", autocomplete: "off", placeholder: "Leave blank to keep the saved token" });
   const editApi = h("input", { id: "edit-github-api", type: "url", value: config.github_api_url || "https://api.github.com" });
   const editRepo = h("input", { id: "edit-target-repo", type: "text" });
   const editRef = h("input", { id: "edit-target-ref", type: "text", placeholder: "refs/heads/main" });
@@ -1281,10 +1281,10 @@ async function repository() {
     editCheck.clear();
     editFix.clear();
     editToken.value = "";
-    editApi.value = config.github_api_url || "https://api.github.com";
+    editApi.value = row.github_api_url || config.github_api_url || "https://api.github.com";
     editRepo.value = row.repo || "";
     editRef.value = row.branch || "";
-    editStatus.replaceChildren(h("p", { class: "muted" }, "Fetching branches from GitHub…"));
+    editStatus.replaceChildren(h("p", { class: "muted" }, row.github_token_set ? "A GitHub token is already saved. Leave the token blank to keep it." : "Save a GitHub token for this repository."));
     saveEdit.disabled = true;
     const cancel = h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel");
     const fetchEdit = h("button", { class: "plain", type: "button", id: "edit-fetch" }, "Fetch Branches");
@@ -1328,7 +1328,7 @@ async function repository() {
       syncEdit();
     }
     fetchEdit.onclick = () => loadEditBranches();
-    await loadEditBranches();
+    if (row.github_token_set) await loadEditBranches();
     saveEdit.onclick = async () => {
       if (!checkingBranch(editRef, editCheck) || !editFix.state.selected) return;
       saveEdit.disabled = true;

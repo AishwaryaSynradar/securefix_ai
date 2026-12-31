@@ -126,13 +126,12 @@ def test_ai_fix_requires_connected_target_and_saved_fixing_branch(tmp_path, monk
     assert denied.status_code == 403
     db["settings"]["selected_repository_id"] = str(first)
     db["sources"][first]["branch"] = "refs/heads/dev"
+    db["sources"][first]["fixing_branch"] = "refs/heads/main"
     conflict = client.post("/api/runs/confirm", json={"repo": "o/r", "ref": "refs/heads/main", "alerts": [1]}, headers=H)
     assert conflict.status_code == 403
-    assert "Fixing Branch" in conflict.json()["detail"]
-    assert "TARGET_REF" in conflict.json()["detail"]
     client.get(f"/api/overview?repository_id={second}")
     still = client.post("/api/runs/confirm", json={"repo": "o/r", "ref": "refs/heads/dev", "alerts": [1]}, headers=H)
-    assert still.status_code == 403
+    assert still.status_code != 403
     assert db["sources"][first]["branch"] == "refs/heads/dev"
 
 

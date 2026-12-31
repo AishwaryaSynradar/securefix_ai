@@ -169,7 +169,7 @@ def test_validate_connect_is_atomic_and_survives_restart(tmp_path, monkeypatch):
     connected = client.post(f"/api/repositories/{repo_id}/validate-connect", json={"branch": "dev"}, headers=H)
     assert connected.status_code == 200
     assert connected.json()["branch"] == "refs/heads/dev"
-    assert connected.json()["authorized"] is False and connected.json()["read_only"] is True
+    assert connected.json()["authorized"] is True and connected.json()["read_only"] is False
     assert client.get("/api/config").json()["connected_ref"] == "refs/heads/dev"
     assert list(Path(settings.retrievals_dir).glob("*/session.json")) == []
     again = TestClient(create_app(settings), base_url="http://127.0.0.1")
@@ -214,7 +214,7 @@ def test_connected_branch_update_recalculates_authorization(tmp_path, monkeypatc
     updated = client.put(f"/api/repositories/{repo_id}", json={"branch": "dev", "fixing_branch": "main"}, headers=H)
     assert updated.status_code == 200
     assert updated.json()["id"] == repo_id
-    assert updated.json()["authorized"] is False and updated.json()["read_only"] is True
+    assert updated.json()["authorized"] is True and updated.json()["read_only"] is False
     assert client.get("/api/config").json()["connected_ref"] == "refs/heads/dev"
     identity = client.put(f"/api/repositories/{repo_id}",
                           json={"url": "https://github.com/other/repo", "branch": "main"}, headers=H)
@@ -331,6 +331,17 @@ def test_owner_repo_and_target_ref_can_be_saved(tmp_path, monkeypatch):
     assert db["sources"][body["id"]]["branch"] == "refs/heads/dev"
 
 
+def test_branch_discovery_without_a_saved_token_is_unauthorized(tmp_path, monkeypatch):
+    client, _settings, db, _ = app_for(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        "securefix.cli._github",
+        lambda s: GitHubClient("", "https://api.github.com"),
+    )
+    response = discover(client)
+    assert response.status_code == 401
+    assert db["sources"] == {}
+
+
 def test_modal_token_is_used_and_never_returned(tmp_path, monkeypatch):
     gh = BranchGH()
     seen = []
@@ -353,9 +364,22 @@ def test_modal_token_is_used_and_never_returned(tmp_path, monkeypatch):
         "github_token": secret, "github_api_url": "https://api.github.com",
     }, headers=H)
     assert created.status_code == 200 and secret not in created.text
+    assert created.json()["github_token_set"] is True
     listed = client.get("/api/repositories")
     assert secret not in listed.text
-    assert seen and all(item == (secret, "https://api.github.com") for item in seen)
+    repo_id = created.json()["id"]
+    updated = client.put(f"/api/repositories/{repo_id}", json={
+        "target_repo": "o/r", "target_ref": "refs/heads/main", "fixing_branch": "dev",
+        "github_token": "replacement-token", "github_api_url": "https://api.github.com",
+    }, headers=H)
+    assert updated.status_code == 200 and "replacement-token" not in updated.text
+    assert db["sources"][repo_id]["github_token"] == "replacement-token"
+    kept = client.put(f"/api/repositories/{repo_id}", json={
+        "target_repo": "o/r", "target_ref": "refs/heads/main", "fixing_branch": "dev",
+    }, headers=H)
+    assert kept.status_code == 200
+    assert db["sources"][repo_id]["github_token"] == "replacement-token"
+    assert seen and all(item[1] == "https://api.github.com" for item in seen)
     assert db["sources"]
 
 
