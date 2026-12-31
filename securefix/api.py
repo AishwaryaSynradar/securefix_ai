@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from importlib import resources
 # Filesystem paths.
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Web framework.
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -43,7 +44,7 @@ from securefix import cli
 # Settings type.
 from securefix.config import Settings
 # GitHub error type.
-from securefix.github import GitHubError
+from securefix.github import GitHubClient, GitHubError
 # Reuse the alert conversion.
 from securefix.github.context import alert_from_api
 # LLM error type.
@@ -90,21 +91,32 @@ class ConfirmRequest(BaseModel):
 
 class ConnectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    url: str
-    branch: str
+    url: str | None = None
+    target_repo: str | None = None
+    branch: str | None = None
+    target_ref: str | None = None
     fixing_branch: str | None = None
+    github_token: str | None = None
+    github_api_url: str | None = None
 
 
 class RepositoryUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    branch: str
+    branch: str | None = None
+    target_ref: str | None = None
     fixing_branch: str | None = None
     url: str | None = None
+    target_repo: str | None = None
+    github_token: str | None = None
+    github_api_url: str | None = None
 
 
 class BranchDiscoveryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    url: str
+    url: str | None = None
+    target_repo: str | None = None
+    github_token: str | None = None
+    github_api_url: str | None = None
 
 
 class ValidateConnectRequest(BaseModel):
@@ -223,8 +235,14 @@ def create_app(settings: Settings) -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     # Error text with any secret removed.
-    def safe(exc: Exception) -> str:
-        return cli.mask(settings, str(exc) or type(exc).__name__)
+    def mask_secret(text: str, extra: str = "") -> str:
+        text = cli.mask(settings, text)
+        if extra:
+            text = text.replace(extra, "***")
+        return text
+
+    def safe(exc: Exception, extra: str = "") -> str:
+        return mask_secret(str(exc) or type(exc).__name__, extra)
 
     # Copy of JSON data with secrets hidden in every string.
     def clean(value):
@@ -368,8 +386,8 @@ def create_app(settings: Settings) -> FastAPI:
         store = open_repository_store()
         return store.selected_repository()
 
-    def github_failure(exc: GitHubError) -> HTTPException:
-        text = safe(exc)
+    def github_failure(exc: GitHubError, extra: str = "") -> HTTPException:
+        text = safe(exc, extra)
         status = getattr(exc, "status", None)
         lowered = text.lower()
         if status is None:
@@ -386,17 +404,51 @@ def create_app(settings: Settings) -> FastAPI:
             return HTTPException(403, "GitHub denied access to this repository.")
         return HTTPException(502, "GitHub is unavailable.")
 
-    def discover_branches(url: str) -> dict:
+    def repo_input(url: str | None, target_repo: str | None) -> str:
+        value = (target_repo or url or "").strip()
+        if not value:
+            raise HTTPException(400, "Enter TARGET_REPO as owner/repo or an HTTPS GitHub URL.")
+        return value
+
+    def branch_input(branch: str | None, target_ref: str | None) -> str:
+        value = (target_ref or branch or "").strip()
+        if not value:
+            raise HTTPException(400, "Enter TARGET_REF as the scanning branch.")
+        return value
+
+    def normalize_api_url(value: str | None) -> str:
+        raw = (value or settings.github_api_url or "https://api.github.com").strip().rstrip("/")
+        parts = urlsplit(raw)
+        host = (parts.hostname or "").lower()
+        allowed = {"api.github.com"}
+        configured = urlsplit(settings.github_api_url or "").hostname
+        if configured:
+            allowed.add(configured.lower())
+        if (parts.scheme != "https" or parts.username or parts.password or parts.query or parts.fragment
+                or parts.port not in (None, 443) or host not in allowed):
+            raise HTTPException(400, "GITHUB_API_URL must be an HTTPS GitHub API URL.")
+        return raw
+
+    def github_client(github_token: str | None = None, github_api_url: str | None = None):
+        token = (github_token or "").strip()
+        api_url = normalize_api_url(github_api_url) if github_api_url else (settings.github_api_url or "https://api.github.com")
+        use_token = token or settings.github_token
+        default_url = (settings.github_api_url or "https://api.github.com").rstrip("/")
+        if not token and api_url == default_url:
+            return cli._github(settings), token
+        return GitHubClient(use_token, api_url), token
+
+    def discover_branches(url: str, github_token: str | None = None, github_api_url: str | None = None) -> dict:
         try:
             repo = parse_github_repo_url(url)
         except GitHubUrlError as exc:
             raise HTTPException(400, str(exc)) from exc
+        client, secret = github_client(github_token, github_api_url)
         try:
-            client = cli._github(settings)
             info = client.get_repository(repo)
             branches = client.list_branches(repo)
         except GitHubError as exc:
-            raise github_failure(exc) from exc
+            raise github_failure(exc, secret) from exc
         if not branches:
             raise HTTPException(400, "No branches are available for this repository.")
         visibility = info.get("visibility") or ("private" if info.get("private") else "public")
@@ -410,22 +462,24 @@ def create_app(settings: Settings) -> FastAPI:
             "branch_count": len(branches),
         }
 
-    def validate_github(url: str, branch: str) -> tuple[str, str, dict]:
+    def validate_github(url: str, branch: str, github_token: str | None = None,
+                        github_api_url: str | None = None) -> tuple[str, str, dict]:
         try:
             repo = parse_github_repo_url(url)
             ref = normalize_ref(branch)
         except GitHubUrlError as exc:
             raise HTTPException(400, str(exc)) from exc
-        discovered = discover_branches(f"https://github.com/{repo}")
+        discovered = discover_branches(f"https://github.com/{repo}", github_token, github_api_url)
         if ref.removeprefix("refs/heads/") not in discovered["branches"]:
             raise HTTPException(400, "That branch was not found.")
         return repo, ref, discovered
 
-    def validate_fixing_branch(url: str, branch: str, fixing_branch: str | None) -> str:
+    def validate_fixing_branch(url: str, branch: str, fixing_branch: str | None,
+                               github_token: str | None = None, github_api_url: str | None = None) -> str:
         if fixing_branch is None or not str(fixing_branch).strip():
             raise HTTPException(400, "Select a Fixing Branch.")
-        _repo, checking, _info = validate_github(url, branch)
-        _repo, fixing, _info = validate_github(url, fixing_branch)
+        _repo, checking, _info = validate_github(url, branch, github_token, github_api_url)
+        _repo, fixing, _info = validate_github(url, fixing_branch, github_token, github_api_url)
         if same_branch(checking, fixing):
             raise HTTPException(400, "The Fixing Branch must be different from the checking branch.")
         return fixing
@@ -483,7 +537,9 @@ def create_app(settings: Settings) -> FastAPI:
                 connected_repo = selected.get("repo") or ""
                 connected_ref = selected.get("branch") or ""
                 connected_fixing_ref = selected.get("fixing_branch") or ""
-        return {"repo": settings.target_repo, "ref": settings.target_ref, "max_attempts": settings.max_attempts,
+        return {"repo": settings.target_repo, "ref": settings.target_ref,
+                "github_api_url": settings.github_api_url or "https://api.github.com",
+                "max_attempts": settings.max_attempts,
                 "active_run": active(), "connected_repo": connected_repo,
                 "connected_ref": connected_ref,
                 "connected_fixing_ref": connected_fixing_ref,
@@ -765,18 +821,24 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/api/sources/github")
     def connect_github(body: ConnectRequest):
         store = open_repository_store()
+        repo_value = repo_input(body.url, body.target_repo)
         try:
-            repo_name = parse_github_repo_url(body.url)
+            repo_name = parse_github_repo_url(repo_value)
         except GitHubUrlError as exc:
             raise HTTPException(400, str(exc)) from exc
         existing = store.get_repository_by_repo(repo_name)
         if existing:
-            saved = require_matching_fixing_branch(existing, body.branch)
-            repo, ref, info = validate_github(existing["url"] or body.url, saved)
-            validate_github(existing["url"] or body.url, require_saved_fixing_branch(existing))
+            saved = require_matching_fixing_branch(existing, body.branch or body.target_ref)
+            repo, ref, info = validate_github(
+                existing["url"] or repo_value, saved, body.github_token, body.github_api_url)
+            validate_github(
+                existing["url"] or repo_value, require_saved_fixing_branch(existing),
+                body.github_token, body.github_api_url)
         else:
-            repo, ref, info = validate_github(body.url, body.branch)
-            validate_fixing_branch(body.url, body.branch, body.fixing_branch)
+            branch_value = branch_input(body.branch, body.target_ref)
+            repo, ref, info = validate_github(repo_value, branch_value, body.github_token, body.github_api_url)
+            validate_fixing_branch(
+                repo_value, branch_value, body.fixing_branch, body.github_token, body.github_api_url)
         visibility = info.get("visibility") or ("private" if info.get("private") else "public")
         with lock:
             refuse_if_running()
@@ -892,12 +954,16 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.post("/api/repositories/branches")
     def discover_repository_branches(body: BranchDiscoveryRequest):
-        return clean(discover_branches(body.url))
+        return clean(discover_branches(
+            repo_input(body.url, body.target_repo), body.github_token, body.github_api_url))
 
     @app.post("/api/repositories")
     def add_repository(body: ConnectRequest):
-        repo, ref, info = validate_github(body.url, body.branch)
-        fixing = validate_fixing_branch(body.url, body.branch, body.fixing_branch)
+        repo_value = repo_input(body.url, body.target_repo)
+        branch_value = branch_input(body.branch, body.target_ref)
+        repo, ref, info = validate_github(repo_value, branch_value, body.github_token, body.github_api_url)
+        fixing = validate_fixing_branch(
+            repo_value, branch_value, body.fixing_branch, body.github_token, body.github_api_url)
         store = open_repository_store()
         visibility = info.get("visibility") or ("private" if info.get("private") else "public")
         with lock:
@@ -941,16 +1007,19 @@ def create_app(settings: Settings) -> FastAPI:
     def update_repository(repository_id: int, body: RepositoryUpdate):
         store = open_repository_store()
         row = repository_or_404(store, repository_id)
-        url = body.url or row["url"]
+        url = body.target_repo or body.url or row["url"]
         try:
             requested = parse_github_repo_url(url)
         except GitHubUrlError as exc:
             raise HTTPException(400, str(exc)) from exc
         if requested != row["repo"]:
             raise HTTPException(400, "Changing the repository identity requires delete and add.")
-        repo, ref, info = validate_github(f"https://github.com/{row['repo']}", body.branch)
+        branch_value = branch_input(body.branch, body.target_ref)
+        repo, ref, info = validate_github(
+            f"https://github.com/{row['repo']}", branch_value, body.github_token, body.github_api_url)
         requested_fixing = body.fixing_branch if body.fixing_branch is not None else row.get("fixing_branch")
-        fixing = validate_fixing_branch(f"https://github.com/{row['repo']}", body.branch, requested_fixing)
+        fixing = validate_fixing_branch(
+            f"https://github.com/{row['repo']}", branch_value, requested_fixing, body.github_token, body.github_api_url)
         visibility = info.get("visibility") or ("private" if info.get("private") else "public")
         with lock:
             refuse_if_running()
@@ -1674,18 +1743,6 @@ def create_app(settings: Settings) -> FastAPI:
     def audit(repository_id: int | None = Query(default=None)):
         view = resolve_view(repository_id)
         require_view_branch(view)
-        events = []
-        for run in viewed_runs(view):
-            events.append({"kind": "run", "id": run["run_id"], "repo": run["repo"],
-                           "path": str(settings.runs_dir / run["run_id"])})
-        for session in viewed_sessions(view, verified_only=False):
-            session_id = session.get("session_id")
-            folder = Path(settings.retrievals_dir) / str(session_id or "")
-            events.append({"kind": "retrieval", "id": session_id, "repo": session.get("repo"),
-                           "path": str(folder / "session.json")})
-            persistence = folder / "persistence.json"
-            if persistence.exists():
-                events.append({"kind": "persistence", "id": session_id, "path": str(persistence)})
         store = view["store"]
         mysql_rows = []
         try:
@@ -1706,8 +1763,37 @@ def create_app(settings: Settings) -> FastAPI:
         except Exception:
             return JSONResponse({"database": "unavailable", "detail": "Audit is unavailable because MySQL cannot be reached."},
                                 status_code=503)
+        mysql_retrievals = {row.get("session_id") for row in mysql_rows if row.get("session_id")}
+        mysql_runs = {row.get("run_id") for row in mysql_rows if row.get("run_id")}
+        events = []
+        for run in viewed_runs(view):
+            events.append({
+                "kind": "run", "id": run["run_id"], "repo": run["repo"],
+                "when": run.get("saved_at"), "alert_count": len(run.get("alerts") or []),
+                "in_database": run["run_id"] in mysql_runs,
+                "path": str(settings.runs_dir / run["run_id"]),
+            })
+        for session in viewed_sessions(view, verified_only=False):
+            session_id = session.get("session_id")
+            folder = Path(settings.retrievals_dir) / str(session_id or "")
+            events.append({
+                "kind": "retrieval", "id": session_id, "repo": session.get("repo"),
+                "when": session.get("created_at"), "status": session.get("status"),
+                "label": session.get("label"), "persistence": session.get("persistence"),
+                "alert_count": session.get("alert_count"),
+                "in_database": session_id in mysql_retrievals,
+                "path": str(folder / "session.json"),
+            })
+            persistence = folder / "persistence.json"
+            if persistence.exists():
+                events.append({
+                    "kind": "persistence", "id": session_id, "repo": session.get("repo"),
+                    "when": session.get("created_at"), "persistence": session.get("persistence"),
+                    "in_database": session_id in mysql_retrievals,
+                    "path": str(persistence),
+                })
         return {**view_context(view, "available"), "database": "available", "events": events, "mysql": mysql_rows,
-                "note": "JSON artifacts stay on disk. MySQL history is listed only when the database is available."}
+                "note": "Use Audit to confirm SecureFix saved local records for the viewed repository. It does not start a scan or a fix."}
 
     @app.post("/api/investigations")
     def batch_investigation(body: dict, repository_id: int | None = Query(default=None)):

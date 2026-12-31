@@ -153,7 +153,8 @@ def test_add_requires_branch_and_does_not_connect(tmp_path, monkeypatch):
         "url": "https://github.com/o/r", "branch": "missing", "fixing_branch": "dev",
     }, headers=H)
     created = add(client)
-    assert missing.status_code == 422 and bad_branch.status_code == 400
+    assert missing.status_code == 400 and "TARGET_REF" in missing.json()["detail"]
+    assert bad_branch.status_code == 400
     assert created.status_code == 200
     assert client.get("/api/repositories").json()["selected_repository_id"] is None
     assert list(Path(settings.retrievals_dir).glob("*/session.json")) == []
@@ -275,10 +276,26 @@ def test_mysql_unavailable_repository_management(tmp_path, monkeypatch):
 
 def test_frontend_repository_screen_contract():
     assert "Fetch Branches" in PAGE
+    assert "branch-combo" in PAGE and 'role: "combobox"' in PAGE
+    assert "Search or select a branch" in PAGE
+    assert "Search checking branches" not in PAGE
     assert "Validate and Connect" in PAGE
     assert "Add Repository" in PAGE
+    assert "GITHUB_TOKEN" in PAGE and "GITHUB_API_URL" in PAGE
+    assert "TARGET_REPO" in PAGE and "TARGET_REF" in PAGE
+    assert 'type: "password"' in PAGE
+    assert "github_pat_" not in PAGE
     assert "Selecting a repository does not connect it." in PAGE
+    assert 'title: "View"' in PAGE and 'title: "Update"' in PAGE and 'title: "Delete"' in PAGE
+    assert "createElementNS" in PAGE
     assert "Use Validate and Connect to change the connected repository." in PAGE
+    assert PAGE.count('fact("Configured repository"') == 1
+    assert PAGE.count('fact("Checking branch"') == 1
+    repo_page = PAGE.split("async function repository()", 1)[1].split("function when(", 1)[0]
+    assert 'fact("Connected"' not in repo_page
+    assert 'fact("Viewing"' not in repo_page
+    assert 'fact("Authorization"' not in repo_page
+    assert 'fact("Fixing Branch"' not in repo_page
     assert "/validate-connect" in PAGE
     assert 'method: "PUT"' in PAGE or ', "PUT")' in PAGE
     assert '"DELETE"' in PAGE
@@ -291,3 +308,67 @@ def test_frontend_repository_screen_contract():
     assert "(default)" in PAGE
     assert "async function api(path, body, method)" in PAGE
     assert 'api("/api/sources").catch(() => null)' not in PAGE
+
+
+def test_owner_repo_and_target_ref_can_be_saved(tmp_path, monkeypatch):
+    client, _settings, db, _ = app_for(tmp_path, monkeypatch, gh=BranchGH())
+    created = client.post("/api/repositories", json={
+        "target_repo": "o/r", "target_ref": "refs/heads/main", "fixing_branch": "dev",
+        "github_api_url": "https://api.github.com",
+    }, headers=H)
+    assert created.status_code == 200
+    body = created.json()
+    assert body["repo"] == "o/r" and body["branch"] == "refs/heads/main"
+    assert "github_token" not in body and "ghsecret" not in created.text
+    updated = client.put(f"/api/repositories/{body['id']}", json={
+        "target_repo": "o/r", "target_ref": "refs/heads/dev", "fixing_branch": "main",
+        "github_api_url": "https://api.github.com",
+    }, headers=H)
+    assert updated.status_code == 200 and updated.json()["branch"] == "refs/heads/dev"
+    found = client.post("/api/repositories/branches", json={"target_repo": "o/r"}, headers=H)
+    assert found.status_code == 200 and found.json()["repo"] == "o/r"
+    assert client.get("/api/config").json()["github_api_url"]
+    assert db["sources"][body["id"]]["branch"] == "refs/heads/dev"
+
+
+def test_modal_token_is_used_and_never_returned(tmp_path, monkeypatch):
+    gh = BranchGH()
+    seen = []
+
+    def factory(token, api_url="https://api.github.com", **_kwargs):
+        seen.append((token, api_url))
+        return gh
+
+    monkeypatch.setattr("securefix.api.GitHubClient", factory)
+    client, _settings, db, _ = app_for(tmp_path, monkeypatch, gh=gh)
+    secret = "modal-token-secret"
+    found = client.post("/api/repositories/branches", json={
+        "target_repo": "https://github.com/o/r", "github_token": secret,
+        "github_api_url": "https://api.github.com",
+    }, headers=H)
+    assert found.status_code == 200
+    assert secret not in found.text
+    created = client.post("/api/repositories", json={
+        "target_repo": "o/r", "target_ref": "refs/heads/main", "fixing_branch": "dev",
+        "github_token": secret, "github_api_url": "https://api.github.com",
+    }, headers=H)
+    assert created.status_code == 200 and secret not in created.text
+    listed = client.get("/api/repositories")
+    assert secret not in listed.text
+    assert seen and all(item == (secret, "https://api.github.com") for item in seen)
+    assert db["sources"]
+
+
+def test_non_github_api_url_is_rejected(tmp_path, monkeypatch):
+    client, _settings, db, _ = app_for(tmp_path, monkeypatch, gh=BranchGH())
+    bad = client.post("/api/repositories/branches", json={
+        "target_repo": "o/r", "github_api_url": "https://evil.test",
+    }, headers=H)
+    assert bad.status_code == 400
+    assert db["sources"] == {}
+    http = client.post("/api/repositories", json={
+        "target_repo": "o/r", "target_ref": "refs/heads/main", "fixing_branch": "dev",
+        "github_api_url": "http://api.github.com",
+    }, headers=H)
+    assert http.status_code == 400
+    assert db["sources"] == {}

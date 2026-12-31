@@ -17,6 +17,8 @@ FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "codeql_alert_sqli.js
 
 def test_github_url_rules():
     assert parse_github_repo_url("https://github.com/o/r") == "o/r"
+    assert parse_github_repo_url("o/r") == "o/r"
+    assert parse_github_repo_url("o/r.git") == "o/r"
     for bad in ("http://github.com/o/r", "https://evil.test/o/r", "https://github.com/o/r/extra",
                 "https://user@github.com/o/r", "https://github.com:8443/o/r", "https://github.com/o/r?x=1",
                 "https://github.com/o/r#frag"):

@@ -14,10 +14,17 @@ class GitHubUrlError(ValueError):
 
 
 def parse_github_repo_url(url: str) -> str:
-    """Return owner/name for an HTTPS github.com repository URL."""
+    """Return owner/name for an HTTPS github.com repository URL or owner/repo name."""
     if not isinstance(url, str) or not url.strip():
-        raise GitHubUrlError("Enter an HTTPS GitHub repository URL.")
-    parts = urlsplit(url.strip())
+        raise GitHubUrlError("Enter a GitHub repository name or HTTPS URL.")
+    value = url.strip()
+    if "://" not in value and "/" in value and "github.com" not in value.lower():
+        bits = [bit for bit in value.split("/") if bit]
+        repo_name = bits[1][:-4] if len(bits) == 2 and bits[1].endswith(".git") else (bits[1] if len(bits) == 2 else "")
+        if len(bits) == 2 and _OWNER.match(bits[0]) and repo_name and _REPO.match(repo_name):
+            return f"{bits[0]}/{repo_name}"
+        raise GitHubUrlError("Enter a GitHub repository name as owner/repo, or an HTTPS URL.")
+    parts = urlsplit(value)
     if parts.scheme != "https":
         raise GitHubUrlError("The repository URL must use HTTPS.")
     if parts.username or parts.password:

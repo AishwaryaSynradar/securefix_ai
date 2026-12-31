@@ -62,13 +62,18 @@ button.primary:disabled { background: #9aa7c0; cursor: not-allowed; }
 button.plain, a.plain { background: var(--sheet); border: 1px solid var(--line); padding: 7px 12px; cursor: pointer; color: var(--ink); border-radius: var(--radius); text-decoration: none; display: inline-block; }
 button.plain:hover, a.plain:hover, .icon-btn:hover { background: var(--act-soft); }
 button.linkish { background: none; border: 0; color: var(--act); padding: 0; cursor: pointer; }
-input[type=search], input[type=text], input[type=url], select { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; color: var(--ink); width: 100%; }
+input[type=search], input[type=text], input[type=url], input[type=password], select { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; color: var(--ink); width: 100%; }
 .tools input[type=search] { flex: 1; min-width: 180px; width: auto; }
 input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--act); }
-label.field { display: grid; gap: 4px; min-width: min(100%, 240px); flex: 1; }
+label.field, div.field { display: grid; gap: 4px; min-width: min(100%, 240px); flex: 1; }
 label.field:has(#repo-url) { flex: 2 1 320px; }
 label.field:has(#repo-branch) { flex: 0 1 140px; min-width: 120px; }
-label.field span { font-size: 13px; color: var(--muted); }
+label.field span, div.field > label { font-size: 13px; color: var(--muted); }
+.branch-combo { position: relative; }
+.branch-options { margin-top: 4px; max-height: 180px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); }
+.branch-options button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 10px; cursor: pointer; color: var(--ink); }
+.branch-options button:hover, .branch-options button.active, .branch-options button[aria-selected="true"] { background: var(--act-soft); }
+.branch-options .muted { margin: 0; padding: 8px 10px; }
 .req { color: var(--bad); }
 .tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin: 18px 0 12px; }
 .tools select { width: auto; min-width: 150px; }
@@ -166,14 +171,17 @@ blockquote .code { display: block; white-space: pre-wrap; }
 .steps-guide .done .dot { background: var(--good); border-color: var(--good); color: #fff; }
 .confirm { border: 1px solid var(--line); background: var(--sheet); border-radius: var(--radius); padding: 14px; margin-top: 12px; }
 .confirm[aria-modal="true"] { box-shadow: var(--shadow); outline: 2px solid var(--act); }
+.modal-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(18, 32, 51, .45); display: grid; place-items: center; padding: 16px; }
+.modal-backdrop .confirm { margin: 0; width: min(680px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.repo-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .repo-list { display: grid; gap: 12px; }
-.repo-card { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; display: grid; gap: 12px; }
-.repo-card.checked { border-color: var(--act); background: #f7fbff; }
-.repo-card-head { display: flex; gap: 12px; align-items: flex-start; }
-.repo-card-head input { margin-top: 4px; }
-.repo-title { font-weight: 700; overflow-wrap: anywhere; }
-.repo-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
-.repo-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.repo-grid table { table-layout: auto; }
+.repo-grid th, .repo-grid td, .repo-grid th:nth-child(n), .repo-grid td:nth-child(n) { width: auto; }
+.repo-grid tr.selected { background: #f7fbff; }
+.repo-grid a.repo-link { font-weight: 700; overflow-wrap: anywhere; }
+.repo-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.repo-actions .icon-btn svg { width: 18px; height: 18px; }
+.repo-actions .icon-btn.danger { color: var(--bad); }
 .branch-box { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 760px) { .branch-box { grid-template-columns: minmax(0, 1fr); } }
 .toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 30; width: min(360px, calc(100vw - 32px)); }
@@ -226,11 +234,8 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
     <a href="#/pulls" data-page="pulls" title="Pull requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4a3 3 0 0 1 1 5.8V14a3 3 0 1 1-2 0V9.8A3 3 0 0 1 7 4zm10 10.2V9.8A3 3 0 1 1 19 9v5.2a3 3 0 1 1-2 0zM7 6a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm10 10a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-10a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg><span class="nav-label">Pull requests</span></a>
     <div class="nav-group">Insights</div>
     <a href="#/languages" data-page="languages" title="Languages"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 5h16v2H4V5zm0 6h10v2H4v-2zm0 6h16v2H4v-2zm12-6h4v2h-4v-2z"/></svg><span class="nav-label">Languages</span></a>
-    <a href="#/intelligence" data-page="intelligence" title="Intelligence"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 19V9h3v10H5zm5 0V5h3v14h-3zm5 0v-7h3v7h-3z"/></svg><span class="nav-label">Intelligence</span></a>
-    <a href="#/compare" data-page="compare" title="Compare"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 7h11l-2-2 1.4-1.4L22.8 8l-5.4 4.4L16 11l2-2H7V7zm10 10H6l2 2-1.4 1.4L1.2 16l5.4-4.4L8 13l-2 2h11v2z"/></svg><span class="nav-label">Compare</span></a>
     <div class="nav-group">Records</div>
     <a href="#/history" data-page="history" title="History"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5a7 7 0 1 1-6.3 4H3l3.5-4L10 9H7.8A5 5 0 1 0 12 7V5zm-1 4h2v4.2l3 1.8-1 1.7-4-2.4V9z"/></svg><span class="nav-label">History</span></a>
-    <a href="#/audit" data-page="audit" title="Audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 3h9l5 5v13H6V3zm8 1.5V9h4.5L14 4.5zM8 12h8v2H8v-2zm0 4h8v2H8v-2z"/></svg><span class="nav-label">Audit</span></a>
   </nav>
 </aside>
 <div class="workspace">
@@ -251,6 +256,7 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
 </div>
 </div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="modal-root"></div>
 <script>
 const STATUS = { NOT_STARTED: "Not started", RUNNING: "Running", PR_CREATED: "Draft PR created",
   FALSE_POSITIVE: "False positive", NEEDS_HUMAN_REVIEW: "Needs human review", FAILED: "Failed" };
@@ -327,7 +333,6 @@ const PLAIN = [
   [/^cross-site request refused/, "The request was refused for security reasons. Reload the page and try again."],
   [/Fixing Branch:|TARGET_REF:/, ""],
   [/read-only|authorized only/, "AI Fix is not authorized for this repository or branch."],
-  [/Two retrieval sessions/, "Compare needs two retrieval sessions. Retrieve existing alerts again after an earlier retrieval."],
   [/History is unavailable|MySQL/, "History is unavailable because MySQL cannot be reached."],
   [/Connect a GitHub repository/, "Connect a GitHub repository first."],
 ];
@@ -346,6 +351,16 @@ const REASONS = { vulnerability: "Vulnerability", code_change: "What changed", r
 const SOURCES = { original: "From the original code", modified: "From the proposed code", diff: "From the change itself" };
 let config = { repo: "", max_attempts: 3 }, timer = null, lastConnect = null;
 
+function icon(path) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  shape.setAttribute("fill", "currentColor");
+  shape.setAttribute("d", path);
+  svg.append(shape);
+  return svg;
+}
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -359,7 +374,7 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 function isSavedGet(path) {
-  return /^\/api\/(overview|alerts|retrievals\/latest|history|runs|pulls|intelligence|compare|audit|languages)(\/|\?|$)/.test(path);
+  return /^\/api\/(overview|alerts|retrievals\/latest|history|runs|pulls|intelligence|languages)(\/|\?|$)/.test(path);
 }
 async function api(path, body, method) {
   const verb = method || (body !== undefined ? "POST" : "GET");
@@ -500,14 +515,16 @@ function showDialog(host, box, opener, focusEl) {
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
   lastDialog = { host, opener };
-  host.replaceChildren(box);
+  const backdrop = h("div", { class: "modal-backdrop" }, box);
+  document.getElementById("modal-root").replaceChildren(backdrop);
   box.setAttribute("tabindex", "-1");
   const target = focusEl && !focusEl.disabled ? focusEl : box;
   target.focus();
 }
 function hideDialog() {
+  document.getElementById("modal-root").replaceChildren();
   if (!lastDialog) return;
-  lastDialog.host.replaceChildren();
+  if (lastDialog.host) lastDialog.host.replaceChildren();
   if (lastDialog.opener) lastDialog.opener.focus();
   lastDialog = null;
 }
@@ -901,10 +918,11 @@ async function overview() {
   }
   const data = await api(viewedPath("/api/overview"));
   const latest = await latestRetrieval();
-  let alerts = null, runs = null, pulls = null, alertError = null, runError = null, pullError = null;
+  let alerts = null, runs = null, pulls = null, intel = null, alertError = null, runError = null, pullError = null, intelError = null;
   try { alerts = await api(viewedPath("/api/alerts")); } catch (e) { alertError = e; }
   try { runs = await api(viewedPath("/api/runs")); } catch (e) { runError = e; }
   try { pulls = await api(viewedPath("/api/pulls")); } catch (e) { pullError = e; }
+  try { intel = await api(viewedPath("/api/intelligence")); } catch (e) { intelError = e; }
   const viewing = viewedRepo();
   const retrievalMatches = Boolean(latest && viewing && latest.repo === viewing.repo);
   const retrieval = retrievalMatches ? data.retrieval : null;
@@ -940,6 +958,13 @@ async function overview() {
         data.availability === "branch_unavailable" ? "This saved repository has no known branch, so branch-specific counts stay unavailable." : "Retrieve existing alerts to see severity counts.",
         data.availability === "branch_unavailable" ? h("a", { class: "primary", href: "#/repository" }, "Open repository") : h("a", { class: "primary", href: "#/retrieve" }, "Retrieve existing alerts")),
     savedDataState(alertError) || (openCount == null ? null : h("p", { class: "muted" }, `${openCount} current alerts are not marked Draft PR created.`)),
+    h("h2", {}, "Security intelligence"),
+    intel ? h("p", { class: "muted" }, intel.note || "Rates use only saved local records. Missing retrievals are not treated as zero findings.") : null,
+    savedDataState(intelError) || (intel ? h("div", { class: "cards" },
+      h("div", { class: "card" }, `Findings (${intel.finding_denominator || "latest retrieval"})`, h("strong", {}, intel.findings_available ? String(intel.findings) : "Unavailable")),
+      h("div", { class: "card" }, `Saved results (${intel.run_denominator || "saved alert results"})`, h("strong", {}, intel.runs == null ? "Unknown" : String(intel.runs))),
+      h("div", { class: "card" }, `Accepted rate (${intel.accepted_rate_denominator || "saved alert results"})`,
+        h("strong", {}, intel.accepted_rate == null ? "Unavailable" : String(intel.accepted_rate)))) : null),
     h("h2", {}, "Recent activity"),
     h("div", { class: "cards" },
       h("div", { class: "panel" }, h("h3", {}, "Latest retrieval"),
@@ -960,29 +985,103 @@ async function overview() {
 let addDiscoveryGeneration = 0;
 let connectDiscoveryGeneration = 0;
 function branchControl(prefix, label) {
-  const search = h("input", { id: `${prefix}-branch-search`, type: "search", placeholder: "Search branches",
-    disabled: true, "aria-label": `Search ${label}` });
-  const select = h("select", { id: `${prefix}-branch`, disabled: true, "aria-label": label },
-    h("option", { value: "" }, "Fetch branches first"));
+  const search = h("input", {
+    id: `${prefix}-branch`, type: "search", placeholder: "Fetch branches first", disabled: true,
+    autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-autocomplete": "list",
+    "aria-controls": `${prefix}-branch-list`, "aria-label": label,
+  });
+  const list = h("div", { id: `${prefix}-branch-list`, class: "branch-options", role: "listbox", hidden: true });
+  const wrap = h("div", { class: "branch-combo" }, search, list);
   const state = { branches: [], defaultBranch: "", selected: "" };
-  function render() {
-    const query = search.value.trim().toLowerCase();
-    const names = state.branches.filter(name => !query || name.toLowerCase().includes(query));
-    select.replaceChildren(
-      h("option", { value: "" }, state.branches.length ? "Select a branch" : "Fetch branches first"),
-      ...names.map(name => h("option", { value: name }, name === state.defaultBranch ? `${name} (default)` : name)));
-    select.value = names.includes(state.selected) ? state.selected : "";
-    select.disabled = search.disabled = state.branches.length === 0;
+  let open = false;
+  let active = -1;
+  function optionLabel(name) {
+    return name === state.defaultBranch ? `${name} (default)` : name;
   }
-  search.addEventListener("input", render);
-  select.addEventListener("change", () => { state.selected = select.value; });
+  function filtered() {
+    const query = search.value.trim().toLowerCase();
+    const showingSelection = !query || query === state.selected.toLowerCase()
+      || (state.selected && query === optionLabel(state.selected).toLowerCase());
+    return state.branches.filter(name => showingSelection || name.toLowerCase().includes(query)
+      || optionLabel(name).toLowerCase().includes(query));
+  }
+  function close() {
+    open = false;
+    active = -1;
+    list.hidden = true;
+    search.setAttribute("aria-expanded", "false");
+    search.value = state.selected || "";
+  }
+  function renderList() {
+    const names = filtered();
+    if (!names.length) {
+      list.replaceChildren(h("p", { class: "muted" }, "No matching branches"));
+      return;
+    }
+    list.replaceChildren(...names.map((name, index) => {
+      const option = h("button", {
+        type: "button", role: "option", "aria-selected": name === state.selected ? "true" : "false",
+        class: index === active ? "active" : "",
+      }, optionLabel(name));
+      option.addEventListener("mousedown", event => event.preventDefault());
+      option.addEventListener("click", () => choose(name));
+      return option;
+    }));
+  }
+  function show() {
+    if (search.disabled) return;
+    open = true;
+    list.hidden = false;
+    search.setAttribute("aria-expanded", "true");
+    renderList();
+  }
+  function choose(name) {
+    state.selected = name;
+    search.value = name;
+    close();
+    search.dispatchEvent(new Event("change"));
+  }
+  function setSelected(name) {
+    state.selected = name && state.branches.includes(name) ? name : "";
+    if (!open) search.value = state.selected;
+    if (open) renderList();
+  }
+  function render() {
+    search.disabled = state.branches.length === 0;
+    search.placeholder = state.branches.length ? "Search or select a branch" : "Fetch branches first";
+    if (open) renderList();
+    else close();
+  }
+  search.addEventListener("focus", () => { search.select(); show(); });
+  search.addEventListener("input", () => { active = -1; show(); });
+  search.addEventListener("keydown", event => {
+    const names = filtered();
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      show();
+      active = Math.min(active + 1, names.length - 1);
+      renderList();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      show();
+      active = Math.max(active - 1, 0);
+      renderList();
+    } else if (event.key === "Enter" && open) {
+      if (active >= 0 && names[active]) { event.preventDefault(); choose(names[active]); }
+      else if (names.length === 1) { event.preventDefault(); choose(names[0]); }
+    } else if (event.key === "Escape") {
+      close();
+    }
+  });
+  search.addEventListener("blur", () => { setTimeout(close, 0); });
   return {
-    search, select, state, render,
+    search, select: search, wrap, state, render, setSelected,
     clear() {
       state.branches = [];
       state.defaultBranch = "";
       state.selected = "";
       search.value = "";
+      close();
       render();
     },
     load(data) {
@@ -990,6 +1089,7 @@ function branchControl(prefix, label) {
       state.defaultBranch = data.default_branch || "";
       state.selected = "";
       search.value = "";
+      close();
       render();
     },
   };
@@ -1024,9 +1124,16 @@ async function repository() {
     connected_fixing_ref: connectedRow && connectedRow.fixing_branch ? connectedRow.fixing_branch : "",
   });
   showRepo(facts);
-  const addUrl = h("input", { id: "repo-url", type: "url", required: true, placeholder: "https://github.com/owner/repo" });
+  const addToken = h("input", { id: "add-github-token", type: "password", autocomplete: "off", placeholder: "Leave blank to use the configured token" });
+  const addApi = h("input", { id: "add-github-api", type: "url", value: config.github_api_url || "https://api.github.com" });
+  const addUrl = h("input", { id: "repo-url", type: "text", required: true, placeholder: "dSahilP/random-repo-test-code-scan" });
+  const addRef = h("input", { id: "add-target-ref", type: "text", placeholder: "refs/heads/main" });
   const addCheck = branchControl("add-check", "Checking branch");
   const addFix = branchControl("add-fix", "Fixing Branch");
+  const editToken = h("input", { id: "edit-github-token", type: "password", autocomplete: "off", placeholder: "Leave blank to use the configured token" });
+  const editApi = h("input", { id: "edit-github-api", type: "url", value: config.github_api_url || "https://api.github.com" });
+  const editRepo = h("input", { id: "edit-target-repo", type: "text" });
+  const editRef = h("input", { id: "edit-target-ref", type: "text", placeholder: "refs/heads/main" });
   const addStatus = h("div");
   const fetchAdd = h("button", { class: "plain", type: "button" }, "Fetch Branches");
   const addButton = h("button", { class: "primary", type: "button", disabled: true }, "Add Repository");
@@ -1036,29 +1143,68 @@ async function repository() {
   const saveEdit = h("button", { class: "primary", type: "button", disabled: true }, "Save branches");
   const listBox = h("div", { class: "repo-list" });
   const actionBox = h("div");
-  const addPanel = h("section", { class: "panel", id: "add-repository" },
-    h("h2", { style: "margin-top:0" }, "Add Repository"),
-    h("p", { class: "muted" }, "Fetch branches from GitHub, choose a checking branch and a Fixing Branch, then save. Adding a repository does not connect it."),
-    h("form", { class: "tools", onsubmit: e => { e.preventDefault(); fetchAdd.click(); } },
-      h("label", { class: "field", for: "repo-url" }, h("span", {}, "GitHub repository URL ", h("span", { class: "req" }, "required")), addUrl),
-      fetchAdd),
+  const connectStatus = h("div");
+  const addOpen = h("button", { class: "primary", type: "button" }, "Add Repository");
+  const connectButton = h("button", { class: "primary", type: "button", disabled: true }, "Validate and Connect");
+  let chosenId = null;
+  const addCancel = h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel");
+  const addPanel = h("div", { class: "confirm", "aria-labelledby": "add-title" },
+    h("h2", { id: "add-title", style: "margin-top:0" }, "Add Repository"),
+    h("p", { class: "muted" }, "Enter GitHub access, TARGET_REPO, and TARGET_REF, fetch branches, choose a Fixing Branch, then save. Adding a repository does not connect it."),
     h("div", { class: "branch-box" },
-      h("label", { class: "field", for: "add-check-branch-search" }, h("span", {}, "Search checking branches"), addCheck.search),
-      h("label", { class: "field", for: "add-check-branch" }, h("span", {}, "Checking branch"), addCheck.select),
-      h("label", { class: "field", for: "add-fix-branch-search" }, h("span", {}, "Search Fixing Branches"), addFix.search),
-      h("label", { class: "field", for: "add-fix-branch" }, h("span", {}, "Fixing Branch"), addFix.select)),
-    h("div", { class: "repo-actions" }, addButton),
+      h("label", { class: "field", for: "add-github-token" }, h("span", {}, "GITHUB_TOKEN"), addToken),
+      h("label", { class: "field", for: "add-github-api" }, h("span", {}, "GITHUB_API_URL"), addApi),
+      h("label", { class: "field", for: "repo-url" }, h("span", {}, "TARGET_REPO ", h("span", { class: "req" }, "required")), addUrl),
+      h("label", { class: "field", for: "add-target-ref" }, h("span", {}, "TARGET_REF ", h("span", { class: "req" }, "required")), addRef)),
+    h("form", { class: "tools", onsubmit: e => { e.preventDefault(); fetchAdd.click(); } }, fetchAdd),
+    h("div", { class: "branch-box" },
+      h("div", { class: "field" }, h("label", { for: "add-check-branch" }, "Checking branch"), addCheck.wrap),
+      h("div", { class: "field" }, h("label", { for: "add-fix-branch" }, "Fixing Branch"), addFix.wrap)),
+    h("div", { class: "repo-actions" }, addButton, addCancel),
     addStatus);
+  function syncConnect() {
+    connectButton.disabled = !chosenId;
+  }
+  addOpen.onclick = () => {
+    clearAddDiscovery();
+    addUrl.value = "";
+    addRef.value = "";
+    addToken.value = "";
+    addApi.value = config.github_api_url || "https://api.github.com";
+    showDialog(actionBox, addPanel, addOpen, addToken);
+  };
+  function accessBody(tokenEl, apiEl) {
+    const body = {};
+    if (tokenEl.value.trim()) body.github_token = tokenEl.value.trim();
+    if (apiEl.value.trim()) body.github_api_url = apiEl.value.trim();
+    return body;
+  }
+  function checkingBranch(refEl, control) {
+    return (refEl.value || control.state.selected || "").trim();
+  }
+  function branchFromRef(value) {
+    return (value || "").trim().replace(/^refs\/heads\//, "");
+  }
+  function applyTargetRef(control, refEl, data) {
+    const name = branchFromRef(refEl.value);
+    if (name && data.branches.includes(name)) control.setSelected(name);
+  }
   function syncAdd() {
-    addButton.disabled = !(addCheck.state.selected && addFix.state.selected && addCheck.state.selected !== addFix.state.selected);
+    const checking = checkingBranch(addRef, addCheck);
+    addButton.disabled = !(addUrl.value.trim() && checking && addFix.state.selected && checking.replace(/^refs\/heads\//, "") !== addFix.state.selected);
   }
   function syncEdit() {
-    saveEdit.disabled = !(editCheck.state.selected && editFix.state.selected && editCheck.state.selected !== editFix.state.selected);
+    const checking = checkingBranch(editRef, editCheck);
+    saveEdit.disabled = !(editRepo.value.trim() && checking && editFix.state.selected && checking.replace(/^refs\/heads\//, "") !== editFix.state.selected);
   }
-  addCheck.select.addEventListener("change", syncAdd);
+  addCheck.select.addEventListener("change", () => { if (addCheck.state.selected) addRef.value = `refs/heads/${addCheck.state.selected}`; syncAdd(); });
   addFix.select.addEventListener("change", syncAdd);
-  editCheck.select.addEventListener("change", syncEdit);
+  addRef.addEventListener("input", syncAdd);
+  addUrl.addEventListener("input", syncAdd);
+  editCheck.select.addEventListener("change", () => { if (editCheck.state.selected) editRef.value = `refs/heads/${editCheck.state.selected}`; syncEdit(); });
   editFix.select.addEventListener("change", syncEdit);
+  editRef.addEventListener("input", syncEdit);
+  editRepo.addEventListener("input", syncEdit);
   function clearAddDiscovery() {
     addDiscoveryGeneration += 1;
     addCheck.clear();
@@ -1068,17 +1214,18 @@ async function repository() {
   }
   addUrl.addEventListener("input", clearAddDiscovery);
   fetchAdd.onclick = async () => {
-    if (!addUrl.value.trim()) { addStatus.replaceChildren(errorBox("Enter a GitHub repository URL.")); return; }
+    if (!addUrl.value.trim()) { addStatus.replaceChildren(errorBox("Enter TARGET_REPO as owner/repo or an HTTPS GitHub URL.")); return; }
     const token = ++addDiscoveryGeneration;
     fetchAdd.disabled = true;
     addCheck.clear();
     addFix.clear();
     addStatus.replaceChildren(h("p", { class: "muted" }, "Fetching branches from GitHub…"));
     try {
-      const data = await api("/api/repositories/branches", { url: addUrl.value });
+      const data = await api("/api/repositories/branches", { target_repo: addUrl.value, ...accessBody(addToken, addApi) });
       if (token !== addDiscoveryGeneration) return;
       addCheck.load(data);
       addFix.load(data);
+      applyTargetRef(addCheck, addRef, data);
       addStatus.replaceChildren(h("p", { class: "muted" },
         `${data.branch_count} branch${data.branch_count === 1 ? "" : "es"} found. Default branch: ${data.default_branch || "unavailable"}.`));
     } catch (e) {
@@ -1089,84 +1236,111 @@ async function repository() {
     syncAdd();
   };
   addButton.onclick = async () => {
-    if (!addUrl.value.trim() || !addCheck.state.selected || !addFix.state.selected) { addStatus.replaceChildren(errorBox("Fetch branches and select a checking branch and a Fixing Branch first.")); return; }
+    if (!addUrl.value.trim() || !checkingBranch(addRef, addCheck) || !addFix.state.selected) { addStatus.replaceChildren(errorBox("Enter TARGET_REPO and TARGET_REF, then select a Fixing Branch.")); return; }
     addButton.disabled = true;
     try {
-      await api("/api/repositories", { url: addUrl.value, branch: addCheck.state.selected, fixing_branch: addFix.state.selected });
+      await api("/api/repositories", {
+        target_repo: addUrl.value, target_ref: checkingBranch(addRef, addCheck),
+        fixing_branch: addFix.state.selected, ...accessBody(addToken, addApi),
+      });
       toast("Repository saved. It is not connected.");
+      hideDialog();
       await loadViewCatalog().catch(() => null);
       await repository();
     } catch (e) { addStatus.replaceChildren(errorBox(e)); syncAdd(); }
   };
-  async function connectRow(row, button, statusEl) {
+  async function connectChosen() {
+    const row = (listed.repositories || []).find(item => item.id === chosenId);
+    if (!row) {
+      connectStatus.replaceChildren(errorBox("Select one repository first."));
+      return;
+    }
     if (!row.branch) {
-      statusEl.replaceChildren(errorBox("Save a checking branch before connecting this repository."));
+      connectStatus.replaceChildren(errorBox("Save a checking branch before connecting this repository."));
       return;
     }
     if (!row.fixing_branch) {
-      statusEl.replaceChildren(errorBox("Save a Fixing Branch before connecting this repository."));
+      connectStatus.replaceChildren(errorBox("Save a Fixing Branch before connecting this repository."));
       return;
     }
-    button.disabled = true;
-    statusEl.replaceChildren(h("p", { class: "muted" }, "Validating and connecting…"));
+    connectButton.disabled = true;
+    connectStatus.replaceChildren(h("p", { class: "muted" }, "Validating and connecting…"));
     try {
       const result = await api(`/api/repositories/${row.id}/validate-connect`, { branch: row.branch });
       toast(result.read_only ? "Repository connected as read-only." : "Authorized repository connected.", result.read_only ? "" : "success");
       await loadViewCatalog().catch(() => null);
       await repository();
     } catch (e) {
-      statusEl.replaceChildren(errorBox(e));
-      button.disabled = false;
+      connectStatus.replaceChildren(errorBox(e));
+      syncConnect();
     }
   }
+  connectButton.onclick = () => connectChosen();
   async function openEdit(row, opener) {
     const token = ++connectDiscoveryGeneration;
     editCheck.clear();
     editFix.clear();
+    editToken.value = "";
+    editApi.value = config.github_api_url || "https://api.github.com";
+    editRepo.value = row.repo || "";
+    editRef.value = row.branch || "";
     editStatus.replaceChildren(h("p", { class: "muted" }, "Fetching branches from GitHub…"));
     saveEdit.disabled = true;
     const cancel = h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel");
+    const fetchEdit = h("button", { class: "plain", type: "button", id: "edit-fetch" }, "Fetch Branches");
     const box = h("div", { class: "confirm", "aria-labelledby": "edit-title" },
-      h("h2", { id: "edit-title", style: "margin-top:0" }, "Edit branches"),
-      h("p", { class: "muted" }, "Connect uses the saved checking branch. AI Fix writes to the saved Fixing Branch. Edit is the only action that changes them."),
-      h("p", {}, row.repo),
+      h("h2", { id: "edit-title", style: "margin-top:0" }, "Update repository"),
+      h("p", { class: "muted" }, "Connect uses the saved TARGET_REF scanning branch. AI Fix writes to the saved Fixing Branch. Update is the only action that changes them."),
       h("div", { class: "branch-box" },
-        h("label", { class: "field" }, h("span", {}, "Search checking branches"), editCheck.search),
-        h("label", { class: "field" }, h("span", {}, "Checking branch"), editCheck.select),
-        h("label", { class: "field" }, h("span", {}, "Search Fixing Branches"), editFix.search),
-        h("label", { class: "field" }, h("span", {}, "Fixing Branch"), editFix.select)),
+        h("label", { class: "field", for: "edit-github-token" }, h("span", {}, "GITHUB_TOKEN"), editToken),
+        h("label", { class: "field", for: "edit-github-api" }, h("span", {}, "GITHUB_API_URL"), editApi),
+        h("label", { class: "field", for: "edit-target-repo" }, h("span", {}, "TARGET_REPO"), editRepo),
+        h("label", { class: "field", for: "edit-target-ref" }, h("span", {}, "TARGET_REF"), editRef)),
+      h("div", { class: "repo-actions" }, fetchEdit),
+      h("div", { class: "branch-box" },
+        h("div", { class: "field" }, h("label", { for: "edit-check-branch" }, "Checking branch"), editCheck.wrap),
+        h("div", { class: "field" }, h("label", { for: "edit-fix-branch" }, "Fixing Branch"), editFix.wrap)),
       h("div", { class: "repo-actions" }, saveEdit, cancel),
       editStatus);
-    showDialog(actionBox, box, opener, editCheck.search);
-    try {
-      const data = await api(`/api/repositories/${row.id}/branches`);
-      if (token !== connectDiscoveryGeneration) return;
-      editCheck.load(data);
-      editFix.load(data);
-      const current = branchName(row.branch);
-      if (current && data.branches.includes(current)) {
-        editCheck.state.selected = current;
-        editCheck.select.value = current;
+    showDialog(actionBox, box, opener, editToken);
+    async function loadEditBranches() {
+      fetchEdit.disabled = true;
+      editStatus.replaceChildren(h("p", { class: "muted" }, "Fetching branches from GitHub…"));
+      try {
+        const data = await api("/api/repositories/branches", {
+          target_repo: editRepo.value.trim() || row.repo, ...accessBody(editToken, editApi),
+        });
+        if (token !== connectDiscoveryGeneration) return;
+        editCheck.load(data);
+        editFix.load(data);
+        applyTargetRef(editCheck, editRef, data);
+        const current = branchName(row.branch);
+        if (!editCheck.state.selected && current && data.branches.includes(current)) editCheck.setSelected(current);
+        const currentFix = branchName(row.fixing_branch);
+        if (currentFix && data.branches.includes(currentFix)) editFix.setSelected(currentFix);
+        editStatus.replaceChildren(h("p", { class: "muted" },
+          `${data.branch_count} branch${data.branch_count === 1 ? "" : "es"} found. Default branch: ${data.default_branch || "unavailable"}.`));
+      } catch (e) {
+        if (token !== connectDiscoveryGeneration) return;
+        editStatus.replaceChildren(errorBox(e));
       }
-      const currentFix = branchName(row.fixing_branch);
-      if (currentFix && data.branches.includes(currentFix)) {
-        editFix.state.selected = currentFix;
-        editFix.select.value = currentFix;
-      }
-      editStatus.replaceChildren(h("p", { class: "muted" },
-        `${data.branch_count} branch${data.branch_count === 1 ? "" : "es"} found. Default branch: ${data.default_branch || "unavailable"}.`));
-    } catch (e) {
-      if (token !== connectDiscoveryGeneration) return;
-      editStatus.replaceChildren(errorBox(e));
+      fetchEdit.disabled = false;
+      syncEdit();
     }
-    syncEdit();
+    fetchEdit.onclick = () => loadEditBranches();
+    await loadEditBranches();
     saveEdit.onclick = async () => {
-      if (!editCheck.state.selected || !editFix.state.selected) return;
+      if (!checkingBranch(editRef, editCheck) || !editFix.state.selected) return;
       saveEdit.disabled = true;
       try {
-        const result = await api(`/api/repositories/${row.id}`, { branch: editCheck.state.selected, fixing_branch: editFix.state.selected }, "PUT");
+        const result = await api(`/api/repositories/${row.id}`, {
+          target_repo: editRepo.value.trim() || row.repo,
+          target_ref: checkingBranch(editRef, editCheck),
+          fixing_branch: editFix.state.selected,
+          ...accessBody(editToken, editApi),
+        }, "PUT");
         toast(result.authorized ? "Branches updated. AI Fix remains authorized for this repository and checking branch." : "Branches updated. This repository is read-only.");
-        lastDialog = null;
+        hideDialog();
         await loadViewCatalog().catch(() => null);
         await repository();
       } catch (e) {
@@ -1178,38 +1352,61 @@ async function repository() {
   function renderList() {
     const rows = listed.repositories || [];
     if (!rows.length) {
+      chosenId = null;
       listBox.replaceChildren(emptyState("No saved repositories", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect. Adding a repository does not connect it."));
+      syncConnect();
       return;
     }
-    listBox.replaceChildren(...rows.map(row => {
-      const connected = selectedId === row.id;
-      const viewing = viewedId === row.id;
-      const statusEl = h("div");
-      const connectButton = h("button", { class: "primary", type: "button", "aria-label": `Connect ${row.repo}` }, "Validate and Connect");
-      connectButton.disabled = !(row.branch && row.fixing_branch);
-      connectButton.onclick = () => connectRow(row, connectButton, statusEl);
-      const viewButton = h("button", { class: "plain", type: "button", "aria-label": `View ${row.repo}`, onclick: () => viewRepository(row.id) }, "View");
-      const editButton = h("button", { class: "plain", type: "button", "aria-label": `Edit ${row.repo}` }, "Edit");
-      editButton.onclick = () => openEdit(row, editButton);
-      const deleteButton = h("button", { class: "plain", type: "button", "aria-label": `Delete ${row.repo}`, onclick: () => confirmDelete(row, deleteButton) }, "Delete");
-      return h("article", { class: `repo-card${connected ? " checked" : ""}` },
-        h("div", { class: "repo-card-head" },
-          h("div", {},
-            h("div", { class: "repo-title" }, row.repo),
-            h("div", { class: "muted" }, row.url || ""),
-            h("div", { class: "muted" }, [connected ? "Connected" : null, viewing ? "Viewing" : null].filter(Boolean).join(" · ") || "Not connected"))),
-        h("div", { class: "repo-meta" },
-          fact("Visibility", visibilityLabel(row.visibility)),
-          fact("Checking branch", row.branch ? branchName(row.branch) : "Unavailable"),
-          fact("Fixing Branch", row.fixing_branch ? branchName(row.fixing_branch) : "Unavailable"),
-          fact("Default branch", row.default_branch || "Unavailable"),
-          fact("Validation", validationLabel(row)),
-          fact("Connection", connected ? "Connected" : "Not connected"),
-          fact("AI Fix", row.authorized ? "AI Fix authorized" : "Read-only"),
-          fact("Last validation", row.validated_at || "Unavailable")),
-        h("div", { class: "repo-actions" }, viewButton, connectButton, editButton, deleteButton),
-        statusEl);
-    }));
+    const table = h("table", {},
+      h("thead", {}, h("tr", {},
+        h("th", { class: "check" }, h("span", { class: "muted" }, "Select")),
+        h("th", {}, "Repository"),
+        h("th", {}, "Checking branch"),
+        h("th", {}, "Fixing Branch"),
+        h("th", {}, "Connection"),
+        h("th", {}, "Actions"))),
+      h("tbody", {}, rows.map(row => {
+        const connected = selectedId === row.id;
+        const viewing = viewedId === row.id;
+        const box = h("input", {
+          type: "checkbox",
+          checked: chosenId === row.id,
+          "aria-label": `Select ${row.repo}`,
+        });
+        box.onchange = () => {
+          chosenId = box.checked ? row.id : null;
+          connectStatus.replaceChildren();
+          renderList();
+          syncConnect();
+        };
+        const nameLink = h("a", {
+          class: "repo-link",
+          href: "#/repository",
+          "aria-label": `Update ${row.repo}`,
+        }, row.repo);
+        nameLink.onclick = e => { e.preventDefault(); openEdit(row, nameLink); };
+        const viewButton = h("button", {
+          class: "icon-btn", type: "button", title: "View", "aria-label": `View ${row.repo}`,
+          onclick: () => viewRepository(row.id),
+        }, icon("M12 5c-5 0-9.3 3.1-11 7 1.7 3.9 6 7 11 7s9.3-3.1 11-7c-1.7-3.9-6-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-2.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"));
+        const updateButton = h("button", {
+          class: "icon-btn", type: "button", title: "Update", "aria-label": `Update ${row.repo}`,
+          onclick: () => openEdit(row, updateButton),
+        }, icon("m14.7 6.3 3 3-8.4 8.4H6.3v-3l8.4-8.4zM16.1 5l1.4-1.4a1 1 0 0 1 1.4 0l1.5 1.5a1 1 0 0 1 0 1.4L19 8 16.1 5z"));
+        const deleteButton = h("button", {
+          class: "icon-btn danger", type: "button", title: "Delete", "aria-label": `Delete ${row.repo}`,
+          onclick: () => confirmDelete(row, deleteButton),
+        }, icon("M9 3h6l1 2h4v2H4V5h4l1-2zM6 9h12l-1 12H7L6 9zm3 2v8h2v-8H9zm4 0v8h2v-8h-2z"));
+        return h("tr", { class: chosenId === row.id ? "selected" : "" },
+          h("td", { class: "check" }, box),
+          h("td", {}, nameLink, h("div", { class: "muted" }, [connected ? "Connected" : null, viewing ? "Viewing" : null].filter(Boolean).join(" · ") || row.url || "")),
+          h("td", {}, row.branch ? branchName(row.branch) : "Unavailable"),
+          h("td", {}, row.fixing_branch ? branchName(row.fixing_branch) : "Unavailable"),
+          h("td", {}, connected ? "Connected" : "Not connected"),
+          h("td", {}, h("div", { class: "repo-actions" }, viewButton, updateButton, deleteButton)));
+      })));
+    listBox.replaceChildren(h("div", { class: "scroll repo-grid" }, table));
+    syncConnect();
   }
   function confirmDelete(row, opener) {
     const box = h("div", { class: "confirm", "aria-labelledby": "delete-title" },
@@ -1232,19 +1429,19 @@ async function repository() {
         } else {
           toast("Repository deleted.");
         }
-        lastDialog = null;
+        hideDialog();
         await loadViewCatalog().catch(() => null);
         await repository();
         showRepo(repoFacts(config, null));
       } catch (e) {
         if (e.data && e.data.cleanup === "incomplete") {
+          hideDialog();
           actionBox.replaceChildren(errorBox(e.data.detail || "The repository was removed from MySQL, but local file cleanup is incomplete."));
           toast("Local file cleanup is incomplete.", "error");
-          lastDialog = null;
           return;
         }
+        hideDialog();
         actionBox.replaceChildren(errorBox(e));
-        lastDialog = null;
         yes.disabled = false;
       }
     };
@@ -1254,20 +1451,13 @@ async function repository() {
   renderList();
   mount(
     pageHead("Repository", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect. Viewing a repository does not connect it.",
-      h("button", { class: "primary", type: "button", onclick: () => addUrl.focus() }, "Add Repository")),
-    addPanel,
-    h("div", { class: "facts" },
-      fact("Configured repository", facts.configuredRepo ? `${facts.configuredRepo}${facts.configuredRef ? ` (${branchName(facts.configuredRef)})` : ""}` : "Not available"),
-      fact("Connected", facts.connected ? `${facts.connectedRepo}${facts.connectedRef ? ` (${branchName(facts.connectedRef)})` : " (Fixing Branch unavailable)"}` : "No repository connected"),
-      fact("Viewing", viewingLabel()),
-      fact("Checking branch", facts.connected ? (branchName(facts.connectedRef) || "Unavailable") : "Not available"),
-      fact("Fixing Branch", facts.connected ? (branchName(facts.connectedFixingRef) || "Unavailable") : "Not available"),
-      fact("Authorization", authLabel(facts))),
+      h("div", { class: "repo-toolbar" }, addOpen, connectButton)),
+    connectStatus,
     facts.branchConflict ? h("div", { class: "notice" }, authLabel(facts)) : null,
     facts.readOnly && !facts.branchConflict ? h("div", { class: "notice" }, "The connected repository is read-only. AI Fix is not authorized for this repository or branch.") : null,
     !(listed.repositories || []).length ? emptyState("No repository saved", "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect.") : null,
     !facts.connected && (listed.repositories || []).length ? emptyState("No repository connected", "Select a saved repository, then use Validate and Connect. Selecting a repository does not connect it. Use Validate and Connect to change the connected repository.") : null,
-    h("p", { class: "muted" }, "Selecting a repository does not connect it. Use Validate and Connect to change the connected repository."),
+    h("p", { class: "muted" }, "Select one repository, then use Validate and Connect. Selecting a repository does not connect it. Use Validate and Connect to change the connected repository."),
     h("h2", {}, "Saved repositories"),
     listBox,
     actionBox);
@@ -1606,7 +1796,7 @@ async function workspace() {
         const confirmed = await api("/api/runs/confirm", { repo, ref, alerts: selected });
         const r = await api("/api/runs", { alerts: selected, repo, ref, confirmation_id: confirmed.confirmation_id });
         location.hash = `#/run/${r.run_id}`;
-      } catch (e) { err.replaceChildren(errorBox(e)); lastDialog = null; confirmBtn.disabled = false; }
+      } catch (e) { hideDialog(); err.replaceChildren(errorBox(e)); confirmBtn.disabled = false; }
     };
     const box = h("div", { class: "confirm", "aria-labelledby": "confirm-title" },
       h("h2", { id: "confirm-title", style: "margin-top:0" }, "Confirm AI Fix"),
@@ -1664,43 +1854,6 @@ async function pulls() {
   } catch (e) { paint(pageHead("Pull requests"), errorBox(e)); }
 }
 
-async function intelligence() {
-  paint(pageHead("Security intelligence", "Saved findings and results for the viewed repository."), skeleton(2));
-  try {
-    const data = await api(viewedPath("/api/intelligence"));
-    paint(pageHead("Security intelligence", data.note),
-      h("div", { class: "cards" },
-        h("div", { class: "card" }, `Findings (${data.finding_denominator || "latest retrieval"})`, h("strong", {}, data.findings_available ? String(data.findings) : "Unavailable")),
-        h("div", { class: "card" }, `Saved results (${data.run_denominator || "saved alert results"})`, h("strong", {}, data.runs == null ? "Unknown" : String(data.runs))),
-        h("div", { class: "card" }, `Accepted rate (${data.accepted_rate_denominator || "saved alert results"})`,
-          h("strong", {}, data.accepted_rate == null ? "Unavailable" : String(data.accepted_rate)))));
-  } catch (e) { paint(pageHead("Security intelligence"), errorBox(e)); }
-}
-
-async function compare() {
-  paint(pageHead("Retrieval comparison", "Compares saved retrieval sessions for the viewed repository."), skeleton(3));
-  try {
-    const data = await api(viewedPath("/api/compare"));
-    const block = (title, rows) => h("div", { class: "panel" }, h("h2", {}, `${title}: ${(rows || []).length}`),
-      rows && rows.length ? h("ul", {}, rows.map(row => h("li", {}, row.identity || `${row.repo || ""} ${row.rule_id || ""}`))) : h("p", {}, "None."));
-    paint(pageHead("Retrieval comparison", "This compares saved retrieval sessions. SecureFix did not start a scan."),
-      h("p", { class: "muted" }, "Identity is repository, rule, path, and line."),
-      block("Newly detected", data.newly_detected), block("Resolved", data.resolved), block("Persistent", data.persistent));
-  } catch (e) { paint(pageHead("Retrieval comparison"), errorBox(e)); }
-}
-
-async function audit() {
-  paint(pageHead("Audit history", "Local audit records for the viewed repository."), skeleton(2));
-  try {
-    const data = await api(viewedPath("/api/audit"));
-    paint(pageHead("Audit history", data.note),
-      h("p", {}, `Database: ${data.database || "Unknown"}.`),
-      data.events && data.events.length ? h("ul", { class: "runs" }, data.events.map(event => h("li", {}, `${event.kind || "event"} ${event.id || ""}`,
-        event.path ? h("details", {}, h("summary", {}, "Path"), h("div", { class: "muted code" }, event.path)) : "")))
-        : emptyState("No local audit artifacts", "Audit records appear after retrievals or remediation runs."));
-  } catch (e) { paint(pageHead("Audit history"), errorBox(e)); }
-}
-
 let routeChain = Promise.resolve();
 function route() {
   const hash = location.hash;
@@ -1715,7 +1868,7 @@ async function renderRoute(hash) {
   const { page, id, n } = parseHash();
   window.scrollTo(0, 0);
   setMenu(false);
-  lastDialog = null;
+  hideDialog();
   markNav(page);
   try {
     config = await api("/api/config");
@@ -1729,9 +1882,6 @@ async function renderRoute(hash) {
     else if (page === "workspace") await workspace();
     else if (page === "languages") await languages();
     else if (page === "pulls") await pulls();
-    else if (page === "intelligence") await intelligence();
-    else if (page === "compare") await compare();
-    else if (page === "audit") await audit();
     else if (page === "history") await history();
     else await overview();
     if (generation !== pageGeneration) return;

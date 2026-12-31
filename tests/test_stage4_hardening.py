@@ -138,12 +138,24 @@ def test_ai_fix_requires_connected_target_and_saved_fixing_branch(tmp_path, monk
 
 def test_frontend_stage4_contract():
     assert "nav-group\">Insights" in PAGE
+    assert 'href="#/compare"' not in PAGE
+    assert 'data-page="compare"' not in PAGE
+    assert "async function compare()" not in PAGE
+    assert 'href="#/intelligence"' not in PAGE
+    assert 'data-page="intelligence"' not in PAGE
+    assert "async function intelligence()" not in PAGE
+    assert 'h("h2", {}, "Security intelligence")' in PAGE
+    assert "/api/intelligence" in PAGE
     assert "Add a repository, choose a checking branch and a Fixing Branch, validate, then connect." in PAGE
     assert "fixing_branch" in PAGE
     assert "Fixing Branch" in PAGE
-    assert ' "View"' in PAGE or '}, "View")' in PAGE
+    assert 'title: "View"' in PAGE and 'title: "Update"' in PAGE and 'title: "Delete"' in PAGE
+    assert 'aria-label": `View ${row.repo}`' in PAGE
+    assert 'aria-label": `Update ${row.repo}`' in PAGE
+    assert 'aria-label": `Delete ${row.repo}`' in PAGE
     assert "Validate and Connect" in PAGE
-    assert '}, "Edit")' in PAGE
+    assert "repo-link" in PAGE
+    assert "Update repository" in PAGE
     assert 'aria-modal' in PAGE
     assert 'role", "dialog"' in PAGE or 'setAttribute("role", "dialog")' in PAGE
     assert "Connected repository:" in PAGE
