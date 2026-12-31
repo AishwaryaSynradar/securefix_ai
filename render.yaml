@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: securefix-ai
+    runtime: python
+    plan: free
+    branch: deploy
+    autoDeployTrigger: checksPass
+    buildCommand: pip install -r requirements.txt && pip install -e .
+    startCommand: uvicorn --factory securefix.deploy:create --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: MYSQL_SSL_CA
+        value: /etc/ssl/certs/ca-certificates.crt
+      - key: MYSQL_PORT
+        value: "4000"
+      - key: SECUREFIX_DASHBOARD_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: MYSQL_HOST
+        sync: false
+      - key: MYSQL_USER
+        sync: false
+      - key: MYSQL_PASSWORD
+        sync: false
+      - key: MYSQL_DATABASE
+        sync: false

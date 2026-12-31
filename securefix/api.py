@@ -5,6 +5,8 @@ from __future__ import annotations
 
 # Read records and traces.
 import json
+# Read deployment settings.
+import os
 import shutil
 # Validate run ids.
 import re
@@ -198,6 +200,14 @@ def progress(events: list[dict], started: bool) -> dict:
             "steps": [{"title": t, "note": n, "state": state[k], "detail": detail[k]} for k, t, n in STEPS]}
 
 
+# Public host names when the dashboard is deployed; empty on a developer machine.
+def public_hosts() -> list[str]:
+    # Render sets RENDER_EXTERNAL_HOSTNAME itself; other hosts can list names in SECUREFIX_ALLOWED_HOSTS.
+    names = [os.getenv("RENDER_EXTERNAL_HOSTNAME", ""), *os.getenv("SECUREFIX_ALLOWED_HOSTS", "").split(",")]
+    # Drop blanks.
+    return [name.strip() for name in names if name.strip()]
+
+
 # Build the dashboard app for these settings.
 def create_app(settings: Settings) -> FastAPI:
     # API docs are not needed for a local dashboard.
@@ -219,7 +229,11 @@ def create_app(settings: Settings) -> FastAPI:
             # Browser-sent origin.
             origin = request.headers.get("origin")
             # A custom header forces a CORS preflight, which this server never allows.
-            if request.headers.get("x-securefix") != "1" or (origin and origin != f"http://{request.headers['host']}"):
+            host = request.headers["host"]
+            # Public hosts are served over HTTPS; localhost stays HTTP only.
+            own = {f"http://{host}"} | ({f"https://{host}"} if host in public_hosts() else set())
+            # The custom header and the origin must both match.
+            if request.headers.get("x-securefix") != "1" or (origin and origin not in own):
                 # Refuse.
                 return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
         # Handle the request.
@@ -232,7 +246,7 @@ def create_app(settings: Settings) -> FastAPI:
         return response
 
     # Outermost check: only localhost hosts.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", *public_hosts()])
 
     # Error text with any secret removed.
     def mask_secret(text: str, extra: str = "") -> str:
