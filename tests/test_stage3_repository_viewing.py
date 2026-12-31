@@ -4,9 +4,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from securefix.api import create_app
+from securefix.github.client import GitHubError
 from securefix.github.urls import GitHubUrlError, normalize_ref
 from test_api import H, make_settings, wire
-from test_repositories import FakeGH, add, app_for, enable_memory_mysql, mysql_settings
+from test_repositories import FIXTURE, FakeGH, add, app_for, enable_memory_mysql, mysql_settings
 from view_support import seed_db, viewing_client, write_run, write_verified_session
 
 PAGE = (Path(__file__).resolve().parents[1] / "securefix" / "web" / "index.html").read_text(encoding="utf-8")
@@ -197,6 +198,45 @@ def test_investigation_requires_saved_ownership(tmp_path, monkeypatch):
     assert not any(call[0] == "alerts" for call in github.calls)
 
 
+class IssueGH(FakeGH):
+    def get_alert(self, repo, number):
+        self.calls.append(("alert", repo, number))
+        alert = json.loads(json.dumps(FIXTURE))
+        alert["number"] = number
+        return alert
+
+    def get_file(self, repo, path, ref):
+        self.calls.append(("file", repo, path))
+        return "\n".join(f"line {n}" for n in range(1, 40)) + "\n"
+
+    def get_analysis_sarif(self, repo, analysis_id):
+        raise GitHubError("SARIF unavailable", 404)
+
+
+def test_opening_a_retrieved_alert_loads_code_without_starting_a_fix(tmp_path, monkeypatch):
+    gh = IssueGH()
+    client, settings, db, github, first = viewing_client(tmp_path, monkeypatch, gh=gh)
+    write_verified_session(settings, db, "s1")
+    github.calls.clear()
+    loaded = client.get("/api/alerts/1/investigation")
+    assert loaded.status_code == 200
+    body = loaded.json()
+    assert body["context_source"] == "github"
+    assert body["alert"]["message"]
+    assert body["code_context"] and body["code_context"][0]["content"]
+    assert "does not start a fix" in body["note"]
+    assert any(call[0] == "alert" for call in github.calls)
+    assert db["runs"] == {}
+    assert client.get("/api/config").json()["active_run"] is None
+    github.calls.clear()
+    again = client.get("/api/alerts/1/investigation")
+    assert again.status_code == 200 and again.json()["context_source"] == "saved"
+    assert github.calls == []
+    missing = client.get("/api/alerts/8/investigation")
+    assert missing.status_code == 404
+    assert github.calls == []
+
+
 def test_retrieve_uses_connected_repo_and_ignores_view(tmp_path, monkeypatch):
     gh = CountingGH()
     client, settings, db, github, first, second = two_repos(tmp_path, monkeypatch)
@@ -278,6 +318,11 @@ def test_frontend_viewing_contract():
     assert 'id="view-repo-search"' in PAGE
     assert "branch unavailable" in PAGE
     assert 'securefix-viewed-repository' in PAGE
+    assert "let viewChosen = false;" in PAGE
+    assert "if (!viewChosen)" in PAGE
+    assert "viewedId = connectedId;" in PAGE
+    assert "viewChosen = true;" in PAGE
+    assert "viewChosen = false;" in PAGE
     assert "No saved retrieval yet for the viewed repository and branch." in PAGE
     assert "Choose a saved repository to view its saved details." in PAGE
     assert "securefix-selected" in PAGE
@@ -286,6 +331,8 @@ def test_frontend_viewing_contract():
     assert "Live retrieval operates on the connected repository" in PAGE
     assert "AI Fix operates on the connected authorized repository" in PAGE
     assert "Viewing another repository does not change that authorization" in PAGE
+    assert "Check what is wrong and the current code first." in PAGE
+    assert "Start AI Fix only if you want a proposed change." in PAGE
     assert "innerHTML" not in PAGE
     assert 'select.disabled = !facts.connected || viewingOther' in PAGE or "button.disabled = !facts.connected || viewingOther" in PAGE
     assert "start.disabled = facts.readOnly || !blocks.length" in PAGE

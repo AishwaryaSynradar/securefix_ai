@@ -137,6 +137,9 @@ def test_ai_fix_requires_connected_target_and_saved_fixing_branch(tmp_path, monk
 
 def test_frontend_stage4_contract():
     assert "nav-group\">Insights" in PAGE
+    nav = PAGE.split('<nav class="nav"', 1)[1].split("</nav>", 1)[0]
+    labels = [part.split("</span>", 1)[0] for part in nav.split('nav-label">')[1:]]
+    assert labels == ["Repository", "Overview", "Retrieve", "Alerts", "Fixes", "Pull requests", "Languages", "History"]
     assert 'href="#/compare"' not in PAGE
     assert 'data-page="compare"' not in PAGE
     assert "async function compare()" not in PAGE

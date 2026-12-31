@@ -153,7 +153,7 @@ def test_add_requires_branch_and_does_not_connect(tmp_path, monkeypatch):
         "url": "https://github.com/o/r", "branch": "missing", "fixing_branch": "dev",
     }, headers=H)
     created = add(client)
-    assert missing.status_code == 400 and "TARGET_REF" in missing.json()["detail"]
+    assert missing.status_code == 400 and "Checking branch" in missing.json()["detail"]
     assert bad_branch.status_code == 400
     assert created.status_code == 200
     assert client.get("/api/repositories").json()["selected_repository_id"] is None
@@ -282,7 +282,12 @@ def test_frontend_repository_screen_contract():
     assert "Validate and Connect" in PAGE
     assert "Add Repository" in PAGE
     assert "GITHUB_TOKEN" in PAGE and "GITHUB_API_URL" in PAGE
-    assert "TARGET_REPO" in PAGE and "TARGET_REF" in PAGE
+    assert "TARGET_REPO" in PAGE
+    assert 'id: "add-target-ref"' not in PAGE and 'id: "edit-target-ref"' not in PAGE
+    assert 'for: "add-target-ref"' not in PAGE and 'for: "edit-target-ref"' not in PAGE
+    assert "Checking branch" in PAGE
+    assert "target_ref: checkingBranch(addCheck)" in PAGE
+    assert "target_ref: checkingBranch(editCheck)" in PAGE
     assert 'type: "password"' in PAGE
     assert "github_pat_" not in PAGE
     assert "Selecting a repository does not connect it." in PAGE

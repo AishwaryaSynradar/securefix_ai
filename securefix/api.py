@@ -431,7 +431,7 @@ def create_app(settings: Settings) -> FastAPI:
     def branch_input(branch: str | None, target_ref: str | None) -> str:
         value = (target_ref or branch or "").strip()
         if not value:
-            raise HTTPException(400, "Enter TARGET_REF as the scanning branch.")
+            raise HTTPException(400, "Select a Checking branch.")
         return value
 
     def normalize_api_url(value: str | None) -> str:
@@ -1616,33 +1616,63 @@ def create_app(settings: Settings) -> FastAPI:
                 if record and normalize_repo(record.get("repo")) != view["repository"]:
                     continue
             return ctx, record
-        path = Path(settings.retrievals_dir) / "investigations" / f"context-{number}.json"
-        if path.exists():
+        session = latest_viewed_session(view, verified_only=False)
+        owned = bool(session and any(finding.get("alert_number") == number for finding in session_findings(session)))
+        candidates = []
+        if session and session.get("session_id"):
+            candidates.append(Path(settings.retrievals_dir) / str(session["session_id"]) / f"context-{number}.json")
+        candidates.append(Path(settings.retrievals_dir) / "investigations" / f"context-{number}.json")
+        for path in candidates:
+            if not path.exists():
+                continue
             try:
                 ctx = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                return None
+                continue
             if normalize_repo(ctx.get("repo")) != view["repository"] or not same_branch(ctx.get("base_ref"), view["branch"]):
-                return None
+                continue
             alert = ctx.get("alert") if isinstance(ctx.get("alert"), dict) else {}
             if alert.get("number") not in (None, number):
-                return None
-            session = latest_viewed_session(view, verified_only=False)
-            owned = False
-            if session:
-                owned = any(finding.get("alert_number") == number for finding in session_findings(session))
+                continue
             if not owned:
                 return None
             return ctx, None
         return None
+
+    def load_issue_context(number: int, view: dict) -> dict | None:
+        session = latest_viewed_session(view, verified_only=True)
+        if not session or not any(finding.get("alert_number") == number for finding in session_findings(session)):
+            return None
+        client, _secret = github_client(row=view["row"])
+        try:
+            alert = client.get_alert(view["repository"], number)
+            if not refs_match(alert, view["branch"]):
+                raise HTTPException(404, "Investigation not found for this repository and branch.")
+            ctx = ContextBuilder(
+                client, getattr(settings, "context_window", 15), getattr(settings, "context_max_lines", 200),
+            ).build(view["repository"], alert, str(session.get("session_id") or "investigation"))
+        except HTTPException:
+            raise
+        except GitHubError as exc:
+            raise github_failure(exc) from exc
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(502, "SecureFix couldn't load the code for this alert.") from exc
+        payload = ctx.model_dump()
+        safe_write_json(Path(settings.retrievals_dir) / str(session["session_id"]) / f"context-{number}.json", payload)
+        return payload
 
     @app.get("/api/alerts/{number}/investigation")
     def investigation(number: int, repository_id: int | None = Query(default=None)):
         view = resolve_view(repository_id)
         require_view_branch(view)
         found = saved_investigation(number, view)
+        source = "saved"
         if not found:
-            raise HTTPException(404, "Investigation not found for this repository and branch.")
+            loaded = load_issue_context(number, view)
+            if not loaded:
+                raise HTTPException(404, "Investigation not found for this repository and branch.")
+            found = (loaded, None)
+            source = "github"
         ctx, record = found
         flow = ctx.get("data_flow") or []
         return clean({
@@ -1655,9 +1685,9 @@ def create_app(settings: Settings) -> FastAPI:
             "context_truncated": ctx.get("context_truncated"),
             "triage": None if not record else record.get("triage"),
             "review": None if not record or not record.get("attempts") else record["attempts"][-1].get("review"),
-            "context_source": "saved",
+            "context_source": source,
             "attack_path": "unavailable" if not flow else "saved_sarif",
-            "note": "Attack-path steps come from saved SARIF data flow. Missing steps are unavailable.",
+            "note": "This shows the current finding and code. It does not start a fix.",
         })
 
     @app.get("/api/languages")

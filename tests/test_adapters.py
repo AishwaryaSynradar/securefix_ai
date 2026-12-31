@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from securefix.api import create_app
 from securefix.languages import adapter_status, detect_languages
 from securefix.schemas import CheckName, CheckStatus, FixProposal
-from securefix.validation.adapters import css_error, html_error, linter_command
+from securefix.validation.adapters import css_error, html_error, jsx_checker, linter_command
 from securefix.validation.sandbox import LocalExecutor, Sandbox
 from test_api import H
 from test_phase1 import app_for
@@ -90,6 +90,14 @@ def test_jsx_without_checker_needs_human_review(tmp_path, monkeypatch):
     assert checks[CheckName.COMPILE].status is CheckStatus.NEEDS_HUMAN_REVIEW
 
 
+@pytest.mark.skipif(not shutil.which("git") or not shutil.which("node"), reason="needs git and node")
+def test_jsx_compile_uses_installed_typescript(tmp_path):
+    if not jsx_checker(tmp_path):
+        pytest.skip("needs the TypeScript compiler")
+    checks = checks_for(tmp_path, "view.jsx", "const x = 1;\n", "const x = 2;\n")
+    assert checks[CheckName.COMPILE].status is CheckStatus.PASSED
+
+
 def test_javascript_adapter_follows_node():
     status = adapter_status("javascript")
     assert status["supported"] is bool(shutil.which("node"))
@@ -107,7 +115,8 @@ def test_javascript_lint_uses_installed_eslint(tmp_path):
     checks = checks_for(tmp_path, "app.js", "const x = 1;\n", "const x = 2;\n")
     assert checks[CheckName.COMPILE].status is CheckStatus.PASSED
     assert checks[CheckName.RUFF].status is CheckStatus.PASSED
-    assert checks[CheckName.TESTS].status is CheckStatus.NOT_CONFIGURED
+    assert checks[CheckName.TESTS].status is CheckStatus.PASSED
+    assert "no JavaScript tests in this repository" in checks[CheckName.TESTS].details
 
 
 @pytest.mark.skipif(not shutil.which("git") or not shutil.which("php"), reason="needs git and php")

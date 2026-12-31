@@ -224,8 +224,8 @@ body.collapsed .nav a, body.collapsed .brand { justify-content: center; }
   <a class="brand" href="#/" title="SecureFix AI"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3zm0 4.2 5 1.9v3.5c0 3.3-2.1 6.3-5 7.6-2.9-1.3-5-4.3-5-7.6V8.1l5-1.9z"/></svg><span class="brand-text">SecureFix AI</span></a>
   <nav class="nav" aria-label="Main">
     <div class="nav-group">Work</div>
-    <a href="#/" data-page="" title="Overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7v7H4V4zm9 0h7v4h-7V4zM4 13h7v7H4v-7zm9-3h7v10h-7V10z"/></svg><span class="nav-label">Overview</span></a>
     <a href="#/repository" data-page="repository" title="Repository"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 5h16v4H4V5zm0 5h16v9H4v-9zm3 2v2h4v-2H7z"/></svg><span class="nav-label">Repository</span></a>
+    <a href="#/" data-page="" title="Overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h7v7H4V4zm9 0h7v4h-7V4zM4 13h7v7H4v-7zm9-3h7v10h-7V10z"/></svg><span class="nav-label">Overview</span></a>
     <a href="#/retrieve" data-page="retrieve" title="Retrieve"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4V1L8 5l4 4V6c3.3 0 6 2.7 6 6a6 6 0 0 1-9.3 5l-1.5 1.5A8 8 0 0 0 20 12c0-4.4-3.6-8-8-8zm-6 8a6 6 0 0 1 9.3-5l1.5-1.5A8 8 0 0 0 4 12c0 4.4 3.6 8 8 8v3l4-4-4-4v3a6 6 0 0 1-6-6z"/></svg><span class="nav-label">Retrieve</span></a>
     <a href="#/vulnerabilities" data-page="vulnerabilities" title="Alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3 2 21h20L12 3zm0 6 5.5 10h-11L12 9zm-1 3h2v4h-2v-4zm0 5h2v2h-2v-2z"/></svg><span class="nav-label">Alerts</span></a>
     <a href="#/workspace" data-page="workspace" title="Fixes"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m14.7 6.3 3 3-8.4 8.4H6.3v-3l8.4-8.4zM16.1 5l1.4-1.4a1 1 0 0 1 1.4 0l1.5 1.5a1 1 0 0 1 0 1.4L19 8 16.1 5z"/></svg><span class="nav-label">Fixes</span></a>
@@ -404,6 +404,7 @@ async function api(path, body, method) {
 }
 const VIEW_KEY = "securefix-viewed-repository";
 let viewedId = null;
+let viewChosen = false;
 let pageGeneration = 0;
 let viewCatalog = { repositories: [], selected_repository_id: null };
 function viewedPath(path) {
@@ -498,6 +499,7 @@ function authLabel(facts) {
   return "Read-only";
 }
 function viewRepository(id) {
+  viewChosen = true;
   viewedId = id;
   sessionStorage.setItem(VIEW_KEY, String(id));
   renderViewOptions();
@@ -584,11 +586,16 @@ async function loadViewCatalog() {
   try {
     const listed = await api("/api/repositories");
     viewCatalog = listed;
-    const saved = sessionStorage.getItem(VIEW_KEY);
-    const savedId = saved && /^\d+$/.test(saved) ? Number(saved) : null;
-    const exists = savedId && (listed.repositories || []).some(row => row.id === savedId);
-    if (saved && !exists) sessionStorage.removeItem(VIEW_KEY);
-    viewedId = exists ? savedId : (listed.selected_repository_id || null);
+    const connectedId = listed.selected_repository_id || null;
+    if (!viewChosen) {
+      viewedId = connectedId;
+    } else {
+      const saved = sessionStorage.getItem(VIEW_KEY);
+      const savedId = saved && /^\d+$/.test(saved) ? Number(saved) : null;
+      const exists = savedId && (listed.repositories || []).some(row => row.id === savedId);
+      if (saved && !exists) sessionStorage.removeItem(VIEW_KEY);
+      viewedId = exists ? savedId : connectedId;
+    }
     if (viewedId) sessionStorage.setItem(VIEW_KEY, String(viewedId));
     else sessionStorage.removeItem(VIEW_KEY);
     renderViewOptions();
@@ -621,7 +628,17 @@ async function home() {
   }).catch(e => { if (generation === pageGeneration) past.replaceChildren(errorBox(e)); });
   let alerts;
   try { alerts = await api(viewedPath("/api/alerts")); }
-  catch (e) { list.replaceChildren(errorBox(e.status === 404 ? (e.detail || "Not retrieved for this repository and branch.") : e), h("button", { class: "plain", onclick: home }, "Try again")); return; }
+  catch (e) {
+    if (e.status === 404 && /Not retrieved for this repository and branch/i.test(e.detail || e.message || "")) {
+      list.replaceChildren(emptyState(
+        "No alerts retrieved yet",
+        "This repository and branch are connected. Alerts appear after you retrieve the existing GitHub CodeQL results.",
+        h("a", { class: "primary", href: "#/retrieve" }, "Retrieve existing alerts")));
+      return;
+    }
+    list.replaceChildren(errorBox(e.status === 404 ? (e.detail || "Not retrieved for this repository and branch.") : e), h("button", { class: "plain", onclick: home }, "Try again"));
+    return;
+  }
   if (!alerts.length) { list.replaceChildren(emptyState("No saved alerts", "No saved alerts are available for the viewed repository and branch.",
     h("a", { class: "primary", href: "#/retrieve" }, "Retrieve existing alerts"))); return; }
 
@@ -755,7 +772,8 @@ function attemptView(at) {
     v && v.checks ? h("ul", { class: "checks" }, v.checks.map(c => {
       const [name, why] = CHECKS[c.name] || [c.name, ""];
       const tests = c.name === "tests" && /^(\d+) passed, (\d+) failed/.exec(c.details || "");
-      const said = c.status === "PASSED" ? why + (tests ? ` ${tests[1]} passed, ${tests[2]} failed.` : "") :
+      const noTests = c.name === "tests" && /no (Python|JavaScript) tests/.test(c.details || "");
+      const said = c.status === "PASSED" ? (noTests ? c.details : why + (tests ? ` ${tests[1]} passed, ${tests[2]} failed.` : "")) :
         c.status === "SKIPPED" ? "Not run because an earlier check didn't pass." :
         c.status === "ERROR" ? plain(c.details) || "This check couldn't run, so the fix can't be trusted yet." :
         ["NOT_CONFIGURED", "NOT_APPLICABLE", "NEEDS_HUMAN_REVIEW", "PENDING", "RUNNING"].includes(c.status)
@@ -1117,13 +1135,11 @@ async function repository() {
   const addToken = h("input", { id: "add-github-token", type: "password", autocomplete: "off", placeholder: "GitHub token for this repository" });
   const addApi = h("input", { id: "add-github-api", type: "url", value: config.github_api_url || "https://api.github.com" });
   const addUrl = h("input", { id: "repo-url", type: "text", required: true, placeholder: "dSahilP/random-repo-test-code-scan" });
-  const addRef = h("input", { id: "add-target-ref", type: "text", placeholder: "refs/heads/main" });
   const addCheck = branchControl("add-check", "Checking branch");
   const addFix = branchControl("add-fix", "Fixing Branch");
   const editToken = h("input", { id: "edit-github-token", type: "password", autocomplete: "off", placeholder: "Leave blank to keep the saved token" });
   const editApi = h("input", { id: "edit-github-api", type: "url", value: config.github_api_url || "https://api.github.com" });
   const editRepo = h("input", { id: "edit-target-repo", type: "text" });
-  const editRef = h("input", { id: "edit-target-ref", type: "text", placeholder: "refs/heads/main" });
   const addStatus = h("div");
   const fetchAdd = h("button", { class: "plain", type: "button" }, "Fetch Branches");
   const addButton = h("button", { class: "primary", type: "button", disabled: true }, "Add Repository");
@@ -1140,15 +1156,14 @@ async function repository() {
   const addCancel = h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel");
   const addPanel = h("div", { class: "confirm", "aria-labelledby": "add-title" },
     h("h2", { id: "add-title", style: "margin-top:0" }, "Add Repository"),
-    h("p", { class: "muted" }, "Enter GitHub access, TARGET_REPO, and TARGET_REF, fetch branches, choose a Fixing Branch, then save. Adding a repository does not connect it."),
+    h("p", { class: "muted" }, "Enter GitHub access and TARGET_REPO, fetch branches, choose a Checking branch and a Fixing Branch, then save. Adding a repository does not connect it."),
     h("div", { class: "branch-box" },
       h("label", { class: "field", for: "add-github-token" }, h("span", {}, "GITHUB_TOKEN"), addToken),
       h("label", { class: "field", for: "add-github-api" }, h("span", {}, "GITHUB_API_URL"), addApi),
-      h("label", { class: "field", for: "repo-url" }, h("span", {}, "TARGET_REPO ", h("span", { class: "req" }, "required")), addUrl),
-      h("label", { class: "field", for: "add-target-ref" }, h("span", {}, "TARGET_REF ", h("span", { class: "req" }, "required")), addRef)),
+      h("label", { class: "field", for: "repo-url" }, h("span", {}, "TARGET_REPO ", h("span", { class: "req" }, "required")), addUrl)),
     h("form", { class: "tools", onsubmit: e => { e.preventDefault(); fetchAdd.click(); } }, fetchAdd),
     h("div", { class: "branch-box" },
-      h("div", { class: "field" }, h("label", { for: "add-check-branch" }, "Checking branch"), addCheck.wrap),
+      h("div", { class: "field" }, h("label", { for: "add-check-branch" }, "Checking branch ", h("span", { class: "req" }, "required")), addCheck.wrap),
       h("div", { class: "field" }, h("label", { for: "add-fix-branch" }, "Fixing Branch"), addFix.wrap)),
     h("div", { class: "repo-actions" }, addButton, addCancel),
     addStatus);
@@ -1158,7 +1173,6 @@ async function repository() {
   addOpen.onclick = () => {
     clearAddDiscovery();
     addUrl.value = "";
-    addRef.value = "";
     addToken.value = "";
     addApi.value = config.github_api_url || "https://api.github.com";
     showDialog(actionBox, addPanel, addOpen, addToken);
@@ -1169,31 +1183,22 @@ async function repository() {
     if (apiEl.value.trim()) body.github_api_url = apiEl.value.trim();
     return body;
   }
-  function checkingBranch(refEl, control) {
-    return (refEl.value || control.state.selected || "").trim();
-  }
-  function branchFromRef(value) {
-    return (value || "").trim().replace(/^refs\/heads\//, "");
-  }
-  function applyTargetRef(control, refEl, data) {
-    const name = branchFromRef(refEl.value);
-    if (name && data.branches.includes(name)) control.setSelected(name);
+  function checkingBranch(control) {
+    return (control.state.selected || "").trim();
   }
   function syncAdd() {
-    const checking = checkingBranch(addRef, addCheck);
-    addButton.disabled = !(addUrl.value.trim() && checking && addFix.state.selected && checking.replace(/^refs\/heads\//, "") !== addFix.state.selected);
+    const checking = checkingBranch(addCheck);
+    addButton.disabled = !(addUrl.value.trim() && checking && addFix.state.selected && checking !== addFix.state.selected);
   }
   function syncEdit() {
-    const checking = checkingBranch(editRef, editCheck);
-    saveEdit.disabled = !(editRepo.value.trim() && checking && editFix.state.selected && checking.replace(/^refs\/heads\//, "") !== editFix.state.selected);
+    const checking = checkingBranch(editCheck);
+    saveEdit.disabled = !(editRepo.value.trim() && checking && editFix.state.selected && checking !== editFix.state.selected);
   }
-  addCheck.select.addEventListener("change", () => { if (addCheck.state.selected) addRef.value = `refs/heads/${addCheck.state.selected}`; syncAdd(); });
+  addCheck.select.addEventListener("change", syncAdd);
   addFix.select.addEventListener("change", syncAdd);
-  addRef.addEventListener("input", syncAdd);
   addUrl.addEventListener("input", syncAdd);
-  editCheck.select.addEventListener("change", () => { if (editCheck.state.selected) editRef.value = `refs/heads/${editCheck.state.selected}`; syncEdit(); });
+  editCheck.select.addEventListener("change", syncEdit);
   editFix.select.addEventListener("change", syncEdit);
-  editRef.addEventListener("input", syncEdit);
   editRepo.addEventListener("input", syncEdit);
   function clearAddDiscovery() {
     addDiscoveryGeneration += 1;
@@ -1215,7 +1220,7 @@ async function repository() {
       if (token !== addDiscoveryGeneration) return;
       addCheck.load(data);
       addFix.load(data);
-      applyTargetRef(addCheck, addRef, data);
+      if (data.default_branch && data.branches.includes(data.default_branch)) addCheck.setSelected(data.default_branch);
       addStatus.replaceChildren(h("p", { class: "muted" },
         `${data.branch_count} branch${data.branch_count === 1 ? "" : "es"} found. Default branch: ${data.default_branch || "unavailable"}.`));
     } catch (e) {
@@ -1226,11 +1231,11 @@ async function repository() {
     syncAdd();
   };
   addButton.onclick = async () => {
-    if (!addUrl.value.trim() || !checkingBranch(addRef, addCheck) || !addFix.state.selected) { addStatus.replaceChildren(errorBox("Enter TARGET_REPO and TARGET_REF, then select a Fixing Branch.")); return; }
+    if (!addUrl.value.trim() || !checkingBranch(addCheck) || !addFix.state.selected) { addStatus.replaceChildren(errorBox("Enter TARGET_REPO, then select a Checking branch and a Fixing Branch.")); return; }
     addButton.disabled = true;
     try {
       await api("/api/repositories", {
-        target_repo: addUrl.value, target_ref: checkingBranch(addRef, addCheck),
+        target_repo: addUrl.value, target_ref: checkingBranch(addCheck),
         fixing_branch: addFix.state.selected, ...accessBody(addToken, addApi),
       });
       toast("Repository saved. It is not connected.");
@@ -1258,6 +1263,7 @@ async function repository() {
     try {
       const result = await api(`/api/repositories/${row.id}/validate-connect`, { branch: row.branch });
       toast(result.read_only ? "Repository connected as read-only." : "Authorized repository connected.", result.read_only ? "" : "success");
+      viewChosen = false;
       await loadViewCatalog().catch(() => null);
       await repository();
     } catch (e) {
@@ -1273,22 +1279,20 @@ async function repository() {
     editToken.value = "";
     editApi.value = row.github_api_url || config.github_api_url || "https://api.github.com";
     editRepo.value = row.repo || "";
-    editRef.value = row.branch || "";
     editStatus.replaceChildren(h("p", { class: "muted" }, row.github_token_set ? "A GitHub token is already saved. Leave the token blank to keep it." : "Save a GitHub token for this repository."));
     saveEdit.disabled = true;
     const cancel = h("button", { class: "plain", type: "button", onclick: () => hideDialog() }, "Cancel");
     const fetchEdit = h("button", { class: "plain", type: "button", id: "edit-fetch" }, "Fetch Branches");
     const box = h("div", { class: "confirm", "aria-labelledby": "edit-title" },
       h("h2", { id: "edit-title", style: "margin-top:0" }, "Update repository"),
-      h("p", { class: "muted" }, "Connect uses the saved TARGET_REF scanning branch. AI Fix writes to the saved Fixing Branch. Update is the only action that changes them."),
+      h("p", { class: "muted" }, "Connect uses the saved Checking branch. AI Fix writes to the saved Fixing Branch. Update is the only action that changes them."),
       h("div", { class: "branch-box" },
         h("label", { class: "field", for: "edit-github-token" }, h("span", {}, "GITHUB_TOKEN"), editToken),
         h("label", { class: "field", for: "edit-github-api" }, h("span", {}, "GITHUB_API_URL"), editApi),
-        h("label", { class: "field", for: "edit-target-repo" }, h("span", {}, "TARGET_REPO"), editRepo),
-        h("label", { class: "field", for: "edit-target-ref" }, h("span", {}, "TARGET_REF"), editRef)),
+        h("label", { class: "field", for: "edit-target-repo" }, h("span", {}, "TARGET_REPO"), editRepo)),
       h("div", { class: "repo-actions" }, fetchEdit),
       h("div", { class: "branch-box" },
-        h("div", { class: "field" }, h("label", { for: "edit-check-branch" }, "Checking branch"), editCheck.wrap),
+        h("div", { class: "field" }, h("label", { for: "edit-check-branch" }, "Checking branch ", h("span", { class: "req" }, "required")), editCheck.wrap),
         h("div", { class: "field" }, h("label", { for: "edit-fix-branch" }, "Fixing Branch"), editFix.wrap)),
       h("div", { class: "repo-actions" }, saveEdit, cancel),
       editStatus);
@@ -1303,9 +1307,8 @@ async function repository() {
         if (token !== connectDiscoveryGeneration) return;
         editCheck.load(data);
         editFix.load(data);
-        applyTargetRef(editCheck, editRef, data);
         const current = branchName(row.branch);
-        if (!editCheck.state.selected && current && data.branches.includes(current)) editCheck.setSelected(current);
+        if (current && data.branches.includes(current)) editCheck.setSelected(current);
         const currentFix = branchName(row.fixing_branch);
         if (currentFix && data.branches.includes(currentFix)) editFix.setSelected(currentFix);
         editStatus.replaceChildren(h("p", { class: "muted" },
@@ -1320,12 +1323,12 @@ async function repository() {
     fetchEdit.onclick = () => loadEditBranches();
     if (row.github_token_set) await loadEditBranches();
     saveEdit.onclick = async () => {
-      if (!checkingBranch(editRef, editCheck) || !editFix.state.selected) return;
+      if (!checkingBranch(editCheck) || !editFix.state.selected) return;
       saveEdit.disabled = true;
       try {
         const result = await api(`/api/repositories/${row.id}`, {
           target_repo: editRepo.value.trim() || row.repo,
-          target_ref: checkingBranch(editRef, editCheck),
+          target_ref: checkingBranch(editCheck),
           fixing_branch: editFix.state.selected,
           ...accessBody(editToken, editApi),
         }, "PUT");
@@ -1688,7 +1691,7 @@ function findingReview(number, alert, investigation, investigationError, saved) 
   const change = previous && previous.explanation && previous.explanation.change_summary
     ? previous.explanation.change_summary
     : previous && previous.status === "CANNOT_FIX" ? (previous.cannot_fix_reason || "The previous run did not propose a change.")
-    : "No new change has been written yet. Start AI Fix to create a proposed change. You can review it before anything is merged.";
+    : "Review the issue and the current code first. Start AI Fix only if you want a proposed change. You can review that change before anything is merged.";
   return h("section", { class: "panel" },
     h("h2", { style: "margin-top:0" }, `Alert #${number}: ${detail.rule_description || (alert && alert.rule_description) || "Finding"}`),
     h("div", { class: "facts" },
@@ -1705,7 +1708,7 @@ function findingReview(number, alert, investigation, investigationError, saved) 
       ? "Before is the current code. After is a previous AI recommendation. A new AI Fix may propose a different change."
       : files.length
         ? "Before and After come from a previous saved proposal, because current investigation code could not be loaded. A new AI Fix may propose a different change."
-        : "Before is the current code. After stays empty until AI Fix proposes a change."),
+        : "Before is the current code for this finding. After stays empty until you start AI Fix and a change is proposed."),
     h("div", { class: "file" }, loc.path || (files[0] && files[0].path) || "File unavailable"),
     h("div", { class: "pair" },
       beforeRows.length ? pane("before", "Before", beforeRows)
@@ -1793,7 +1796,7 @@ async function workspace() {
     showDialog(err, box, start, confirmBtn);
   };
   findings.replaceChildren(
-    h("p", { class: "muted" }, "Check each finding below, then start AI Fix if you want a proposed change."),
+    h("p", { class: "muted" }, "Check what is wrong and the current code first. Start AI Fix only if you want a proposed change."),
     ...blocks,
     h("p", {}, start, " ", h("a", { class: "plain", href: "#/vulnerabilities" }, "Back to alerts")));
 }
@@ -1890,6 +1893,7 @@ document.addEventListener("keydown", e => {
 document.getElementById("view-repo-search").addEventListener("input", renderViewOptions);
 document.getElementById("view-repo").onchange = () => {
   const value = document.getElementById("view-repo").value;
+  viewChosen = true;
   viewedId = value && /^\d+$/.test(value) ? Number(value) : null;
   if (viewedId) sessionStorage.setItem(VIEW_KEY, String(viewedId));
   else sessionStorage.removeItem(VIEW_KEY);

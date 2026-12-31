@@ -102,12 +102,13 @@ def find_tool(workspace: Path, *relatives: str) -> Path | None:
 def jsx_checker(workspace: Path) -> list[str] | None:
     local = find_tool(workspace, "node_modules/typescript/bin/tsc",
                       f"node_modules/.bin/{'tsc.cmd' if os.name == 'nt' else 'tsc'}")
-    if local and local.suffix == ".js":
-        return ["node", str(local)]
-    if local:
-        return [str(local)]
-    found = shutil.which("tsc")
-    return [found] if found else None
+    found = str(local) if local else shutil.which("tsc")
+    if not found:
+        return None
+    # Windows cannot start the extensionless TypeScript script unless Node launches it.
+    if Path(found).suffix.lower() == ".js" or (os.name == "nt" and Path(found).suffix.lower() not in {".cmd", ".bat", ".exe", ".com"}):
+        return ["node", found]
+    return [found]
 
 
 def npm_test_script(workspace: Path) -> bool:

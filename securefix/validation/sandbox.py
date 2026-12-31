@@ -233,7 +233,7 @@ class Sandbox:
         # Ruff violations BEFORE the fix (only files that exist at base).
         base_ruff = self._ruff(ws, [p for p in py_files if (ws / p).exists()])
         # Test results BEFORE the fix.
-        base_tests = self._pytest(ws, "base.xml") if py_files else None
+        base_tests, base_pytest = self._pytest_with_proc(ws, "base.xml") if py_files else (None, None)
         js_cmd = js_test_command(ws) if (js_files or jsx_files) else None
         base_npm = self._exec(ws, js_cmd) if js_cmd else None
         php_cmd = php_test_command(ws) if php_files else None
@@ -285,7 +285,7 @@ class Sandbox:
         # 4. Regression tests
         t0 = time.monotonic()
         results.append(self._tests(ws, py_files, js_files, jsx_files, php_files,
-                                   base_tests, base_npm, js_cmd, php_cmd, base_php, t0))
+                                   base_tests, base_npm, js_cmd, php_cmd, base_php, t0, base_pytest))
         return results
 
     def _compile(self, ws, changed, py_files, js_files, jsx_files, php_files, html_files, css_files):
@@ -311,7 +311,7 @@ class Sandbox:
             if not checker:
                 return CheckStatus.NEEDS_HUMAN_REVIEW, "JSX needs a project checker; none is installed"
             proc = self._exec(ws, [*checker, "--pretty", "false", "--noEmit", "--skipLibCheck",
-                                   "--jsx", "preserve", *jsx_files])
+                                   "--allowJs", "--jsx", "preserve", *jsx_files])
             if proc.returncode != 0:
                 return CheckStatus.FAILED, f"compile error: {_output(proc)}"
             notes.append(f"JSX checker ok: {jsx_files}")
@@ -395,45 +395,49 @@ class Sandbox:
         return CheckResult(name=CheckName.RUFF, status=CheckStatus.SKIPPED, details="no Python files changed")
 
     def _tests(self, ws, py_files, js_files, jsx_files, php_files,
-               base_tests, base_npm, js_cmd, php_cmd, base_php, t0):
+               base_tests, base_npm, js_cmd, php_cmd, base_php, t0, base_pytest=None):
         ran = False
         notes = []
         if py_files:
             ran = True
-            after_tests, after_proc = self._pytest_with_proc(ws, "after.xml")
-            if base_tests is None or base_tests.passed == 0:
-                return CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
-                                   details="no passing regression tests at the base commit; "
-                                           "check that the repository's dependencies are installed",
-                                   duration_s=round(time.monotonic() - t0, 2))
-            if after_tests is None:
-                return self._result(CheckName.TESTS, False, t0, f"pytest produced no report: {_output(after_proc)}")
-            broken = [f"{name} ({after_tests.outcomes.get(name, 'missing')})"
-                      for name, outcome in base_tests.outcomes.items()
-                      if outcome == "passed" and after_tests.outcomes.get(name) != "passed"]
-            passed = (not broken and after_tests.failed <= base_tests.failed
-                      and after_tests.passed >= base_tests.passed)
-            summary = (f"{after_tests.passed} passed, {after_tests.failed} failed "
-                       f"(base: {base_tests.passed} passed, {base_tests.failed} failed)")
-            if broken:
-                summary += f"; no longer passing: {', '.join(broken[:10])}"
-            if not passed:
-                return self._result(CheckName.TESTS, False, t0, f"{summary}\n{_output(after_proc)}")
-            notes.append(summary)
+            no_python_tests = (base_tests is not None and base_tests.total == 0) or (
+                base_tests is None and getattr(base_pytest, "returncode", None) == 5)
+            if no_python_tests:
+                notes.append("no Python tests in this repository")
+            else:
+                after_tests, after_proc = self._pytest_with_proc(ws, "after.xml")
+                if base_tests is None or base_tests.passed == 0:
+                    return CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
+                                       details="no passing regression tests at the base commit; "
+                                               "check that the repository's dependencies are installed",
+                                       duration_s=round(time.monotonic() - t0, 2))
+                if after_tests is None:
+                    return self._result(CheckName.TESTS, False, t0, f"pytest produced no report: {_output(after_proc)}")
+                broken = [f"{name} ({after_tests.outcomes.get(name, 'missing')})"
+                          for name, outcome in base_tests.outcomes.items()
+                          if outcome == "passed" and after_tests.outcomes.get(name) != "passed"]
+                passed = (not broken and after_tests.failed <= base_tests.failed
+                          and after_tests.passed >= base_tests.passed)
+                summary = (f"{after_tests.passed} passed, {after_tests.failed} failed "
+                           f"(base: {base_tests.passed} passed, {base_tests.failed} failed)")
+                if broken:
+                    summary += f"; no longer passing: {', '.join(broken[:10])}"
+                if not passed:
+                    return self._result(CheckName.TESTS, False, t0, f"{summary}\n{_output(after_proc)}")
+                notes.append(summary)
         if js_files or jsx_files:
             ran = True
             if not js_cmd:
-                return CheckResult(name=CheckName.TESTS, status=CheckStatus.NOT_CONFIGURED,
-                                   details="no JavaScript test command is configured",
-                                   duration_s=round(time.monotonic() - t0, 2))
-            after_npm = self._exec(ws, js_cmd)
-            if base_npm is None or base_npm.returncode != 0:
-                return CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
-                                   details="no passing JavaScript tests at the base commit",
-                                   duration_s=round(time.monotonic() - t0, 2))
-            if after_npm.returncode != 0:
-                return self._result(CheckName.TESTS, False, t0, f"JavaScript tests failed: {_output(after_npm)}")
-            notes.append("JavaScript tests passed")
+                notes.append("no JavaScript tests in this repository")
+            else:
+                after_npm = self._exec(ws, js_cmd)
+                if base_npm is None or base_npm.returncode != 0:
+                    return CheckResult(name=CheckName.TESTS, status=CheckStatus.ERROR,
+                                       details="no passing JavaScript tests at the base commit",
+                                       duration_s=round(time.monotonic() - t0, 2))
+                if after_npm.returncode != 0:
+                    return self._result(CheckName.TESTS, False, t0, f"JavaScript tests failed: {_output(after_npm)}")
+                notes.append("JavaScript tests passed")
         if php_files:
             ran = True
             if not php_cmd:

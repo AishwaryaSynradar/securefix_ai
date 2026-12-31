@@ -133,12 +133,13 @@ def test_junit_outcomes(tmp_path):
     assert _parse_junit(path).outcomes == {"::a": "passed", "::b": "failed", "::c": "error", "::d": "skipped"}
 
 
-def test_no_tests_is_error(tmp_path, alert_context, fix_proposal):
+def test_no_tests_does_not_block(tmp_path, alert_context, fix_proposal):
     ws = small_repo(tmp_path, SOURCE)
     (ws / "test_mod.py").unlink()
     ctx = alert_context.model_copy(update={"code_context": [window(ws)]})
     _, checks = apply(ws, ctx, fix_proposal, [("    return 1", "    return 2")])
-    assert checks[CheckName.TESTS].status is CheckStatus.ERROR
+    assert checks[CheckName.TESTS].status is CheckStatus.PASSED
+    assert "no Python tests in this repository" in checks[CheckName.TESTS].details
 
 
 def test_timeout_keeps_earlier_results(tmp_path, alert_context, fix_proposal):
